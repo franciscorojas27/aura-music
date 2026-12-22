@@ -88,6 +88,7 @@ data class DownloadTask(
     val errorMessage: String? = null,
     val savedSongId: Long? = null,
     val savedRelativeFolder: String? = null,
+    val lyricsBadge: String? = null,
     val createdAtMs: Long = System.currentTimeMillis()
 ) {
     val isActive: Boolean

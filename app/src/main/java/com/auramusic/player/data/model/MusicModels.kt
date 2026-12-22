@@ -196,7 +196,9 @@ data class LyricLine(
 
 data class TrackLyrics(
     val isSynced: Boolean,
-    val lines: List<LyricLine>
+    val lines: List<LyricLine>,
+    val languageTracks: Map<String, TrackLyrics> = emptyMap(),
+    val activeLanguage: String = "DEFAULT"
 )
 
 fun formatDurationMs(durationMs: Long): String {

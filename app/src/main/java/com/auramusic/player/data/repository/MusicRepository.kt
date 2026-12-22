@@ -275,17 +275,73 @@ class MusicRepository(private val context: Context) {
     }
 
     suspend fun loadLyricsForSong(song: Song): TrackLyrics? = withContext(Dispatchers.IO) {
-        if (song.filePath.isBlank()) return@withContext null
-        runCatching {
-            val audioFile = File(song.filePath)
-            val lrcFile = File(audioFile.parentFile, "${audioFile.nameWithoutExtension}.lrc")
-            if (lrcFile.exists() && lrcFile.canRead()) {
-                val content = lrcFile.readText()
-                parseLrcContent(content)
-            } else {
-                null
+        val internalDir = File(context.filesDir, "lyrics")
+        val langTracks = linkedMapOf<String, TrackLyrics>()
+
+        // 1) Check language-specific .lrc files (internal app lyrics store + sibling folder)
+        val esCandidates = buildList {
+            add(File(internalDir, "song_${song.id}.es.lrc"))
+            if (song.filePath.isNotBlank()) {
+                val audioFile = File(song.filePath)
+                add(File(audioFile.parentFile, "${audioFile.nameWithoutExtension}.es.lrc"))
             }
-        }.getOrNull()
+        }
+        val enCandidates = buildList {
+            add(File(internalDir, "song_${song.id}.en.lrc"))
+            if (song.filePath.isNotBlank()) {
+                val audioFile = File(song.filePath)
+                add(File(audioFile.parentFile, "${audioFile.nameWithoutExtension}.en.lrc"))
+            }
+        }
+        val primaryCandidates = buildList {
+            if (song.filePath.isNotBlank()) {
+                val audioFile = File(song.filePath)
+                add(File(audioFile.parentFile, "${audioFile.nameWithoutExtension}.lrc"))
+            }
+            add(File(internalDir, "song_${song.id}.lrc"))
+        }
+
+        readFirstParsedLrc(esCandidates)?.let { langTracks["ES"] = it }
+        readFirstParsedLrc(enCandidates)?.let { langTracks["EN"] = it }
+        val primary = readFirstParsedLrc(primaryCandidates)
+
+        val selectedLang: String
+        val baseTrack: TrackLyrics = when {
+            primary != null -> {
+                selectedLang = when {
+                    langTracks.size >= 2 && langTracks["ES"]?.lines == primary.lines -> "ES"
+                    langTracks.size >= 2 && langTracks["EN"]?.lines == primary.lines -> "EN"
+                    langTracks.containsKey("ES") -> "ES"
+                    langTracks.containsKey("EN") -> "EN"
+                    else -> "DEFAULT"
+                }
+                primary
+            }
+            langTracks.containsKey("ES") -> {
+                selectedLang = "ES"
+                langTracks.getValue("ES")
+            }
+            langTracks.containsKey("EN") -> {
+                selectedLang = "EN"
+                langTracks.getValue("EN")
+            }
+            else -> return@withContext null
+        }
+
+        baseTrack.copy(
+            languageTracks = langTracks,
+            activeLanguage = selectedLang
+        )
+    }
+
+    private fun readFirstParsedLrc(files: List<File>): TrackLyrics? {
+        for (f in files) {
+            val parsed = runCatching {
+                if (f.exists() && f.canRead()) parseLrcContent(f.readText(Charsets.UTF_8)) else null
+            }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        return null
     }
 
     private fun isExcludedSystemFolder(pathLower: String): Boolean {

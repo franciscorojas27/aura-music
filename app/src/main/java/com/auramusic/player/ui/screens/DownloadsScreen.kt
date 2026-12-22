@@ -33,7 +33,6 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -154,8 +153,8 @@ fun DownloadsTab(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Rounded.SystemUpdateAlt,
-                            contentDescription = "Actualizar motor yt-dlp",
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Actualizar descargas",
                             tint = SpotifyGreen,
                             modifier = Modifier.size(15.dp)
                         )
@@ -164,8 +163,8 @@ fun DownloadsTab(
                     Text(
                         text = when (state.engineStatus) {
                             EngineStatus.UPDATING -> "Actualizando"
-                            EngineStatus.INITIALIZING -> "Cargando"
-                            else -> "Motor yt-dlp"
+                            EngineStatus.INITIALIZING -> "Preparando"
+                            else -> "Actualizar"
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = TextPrimary
@@ -732,7 +731,7 @@ fun DownloadsTab(
                         color = TextSecondary
                     )
                     Text(
-                        text = "• Los MP3 se guardan con portada y metadatos en Música/AuraMusic y aparecen en tu biblioteca automáticamente.",
+                        text = "• Los MP3 se guardan con portada, metadatos y letras sincronizadas (.lrc en español e inglés) en tu biblioteca automáticamente.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -851,6 +850,21 @@ private fun DownloadTaskCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = TextSecondary
                         )
+                    }
+                    task.lyricsBadge?.let { badge ->
+                        Spacer(Modifier.width(5.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(SpotifyGreen.copy(alpha = 0.16f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = badge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SpotifyGreen
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(2.dp))

@@ -449,7 +449,9 @@ fun AuraApp(viewModel: PlayerViewModel) {
                             onOpenQueue = { showQueueSheet = true },
                             onOpenEqualizer = { equalizerScreenOpen = true },
                             onOpenSleepTimer = { showSleepTimerSheet = true },
-                            onOpenMoreOptions = { optionsSong = current }
+                            onOpenMoreOptions = { optionsSong = current },
+                            onFetchLyrics = viewModel::fetchLyricsForCurrentSong,
+                            onSelectLyricsLanguage = viewModel::selectLyricsLanguage
                         )
                     }
                 }

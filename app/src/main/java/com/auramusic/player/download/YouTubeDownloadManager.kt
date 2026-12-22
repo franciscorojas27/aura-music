@@ -69,7 +69,7 @@ class YouTubeDownloadManager(private val context: Context) {
         _state.update {
             it.copy(
                 engineStatus = EngineStatus.INITIALIZING,
-                engineMessage = "Preparando motor yt-dlp y FFmpeg (primera vez ~5s)..."
+                engineMessage = "Preparando descargas..."
             )
         }
         return withContext(Dispatchers.IO) {
@@ -94,7 +94,7 @@ class YouTubeDownloadManager(private val context: Context) {
                 _state.update {
                     it.copy(
                         engineStatus = EngineStatus.ERROR,
-                        engineMessage = "Error iniciando motor ($detail)"
+                        engineMessage = "No se pudo preparar la descarga ($detail)"
                     )
                 }
                 false
@@ -105,13 +105,13 @@ class YouTubeDownloadManager(private val context: Context) {
     fun updateEngine(onResult: (String) -> Unit) {
         scope.launch {
             if (!ensureInitialized()) {
-                withContext(Dispatchers.Main) { onResult("No se pudo iniciar el motor yt-dlp") }
+                withContext(Dispatchers.Main) { onResult("No se pudo preparar las descargas") }
                 return@launch
             }
             _state.update {
                 it.copy(
                     engineStatus = EngineStatus.UPDATING,
-                    engineMessage = "Actualizando yt-dlp..."
+                    engineMessage = "Actualizando..."
                 )
             }
             val msg = runCatching {
@@ -128,9 +128,9 @@ class YouTubeDownloadManager(private val context: Context) {
                     )
                 }
                 when (status) {
-                    YoutubeDL.UpdateStatus.DONE -> "Motor yt-dlp actualizado"
-                    YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE -> "yt-dlp ya está actualizado"
-                    else -> "Motor yt-dlp listo"
+                    YoutubeDL.UpdateStatus.DONE -> "Descargas actualizadas"
+                    YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE -> "Ya está al día"
+                    else -> "Listo para descargar"
                 }
             }.getOrElse { err ->
                 _state.update {
@@ -228,12 +228,12 @@ class YouTubeDownloadManager(private val context: Context) {
                 return@launch
             }
 
-            // 2) Fallback to yt-dlp for dynamic mixes / special YouTube URLs
+            // 2) Fallback for dynamic mixes / special YouTube URLs
             if (!ensureInitialized()) {
                 _state.update {
                     it.copy(
                         isAnalyzing = false,
-                        analyzeError = "No se pudo iniciar el motor: ${lastInitError ?: "error desconocido"}"
+                        analyzeError = "No se pudo preparar la descarga: ${lastInitError ?: "error desconocido"}"
                     )
                 }
                 return@launch
@@ -497,8 +497,8 @@ class YouTubeDownloadManager(private val context: Context) {
                 updateTask(nextTask.taskId) {
                     it.copy(
                         status = DownloadStatus.FAILED,
-                        statusText = "Error de motor",
-                        errorMessage = lastInitError ?: "No se pudo iniciar yt-dlp / FFmpeg"
+                        statusText = "Error de descarga",
+                        errorMessage = lastInitError ?: "No se pudo iniciar la descarga"
                     )
                 }
                 continue
@@ -530,6 +530,9 @@ class YouTubeDownloadManager(private val context: Context) {
                 addOption("--embed-thumbnail")
                 addOption("--convert-thumbnails", "jpg")
                 addOption("--add-metadata")
+                addOption("--write-subs")
+                addOption("--sub-langs", "es.*,es,en.*,en")
+                addOption("--sub-format", "vtt/srt")
                 addOption("--no-playlist")
                 addOption("--no-mtime")
                 addOption("--newline")
@@ -591,28 +594,54 @@ class YouTubeDownloadManager(private val context: Context) {
             updateTask(task.taskId) {
                 it.copy(
                     status = DownloadStatus.SAVING,
-                    progress = 0.97f,
-                    statusText = "Guardando en tu biblioteca..."
+                    progress = 0.94f,
+                    statusText = "Guardando MP3 y buscando letra .lrc..."
                 )
             }
 
-            val (savedId, relativeFolder) = saveMp3ToMediaStore(mp3File, task)
+            val savedMeta = saveMp3ToMediaStore(mp3File, task)
+
+            // Fetch synced .lrc lyrics (Spanish & English via LRCLIB + YouTube captions)
+            val (ytEsLrc, ytEnLrc) = LyricsFetcher.extractSubtitleFilesFromDir(stagingDir)
+            val lyricsBundle = runCatching {
+                LyricsFetcher.fetchLyricsBundle(
+                    rawTitle = savedMeta.title,
+                    rawArtist = savedMeta.artist,
+                    durationSec = savedMeta.durationMs / 1000L,
+                    youtubeSpanishLrc = ytEsLrc,
+                    youtubeEnglishLrc = ytEnLrc
+                )
+            }.getOrNull()
+
+            if (lyricsBundle != null && lyricsBundle.hasAny) {
+                LyricsFetcher.saveLyricsForSong(
+                    context = context,
+                    songId = savedMeta.mediaId,
+                    baseFileName = savedMeta.title,
+                    bundle = lyricsBundle
+                )
+            }
 
             // Give Android MediaProvider a brief moment to parse ID3 tags & embedded art
-            delay(250L)
+            delay(200L)
 
             updateTask(task.taskId) {
                 it.copy(
                     status = DownloadStatus.COMPLETED,
                     progress = 1f,
-                    statusText = "Listo en $relativeFolder",
-                    savedSongId = savedId,
-                    savedRelativeFolder = relativeFolder,
+                    statusText = if (lyricsBundle?.hasAny == true) {
+                        "Listo con letra .lrc • ${savedMeta.prettyFolder}"
+                    } else {
+                        "Listo en ${savedMeta.prettyFolder}"
+                    },
+                    savedSongId = savedMeta.mediaId,
+                    savedRelativeFolder = savedMeta.prettyFolder,
+                    lyricsBadge = lyricsBundle?.badgeLabel,
                     errorMessage = null
                 )
             }
 
-            onSongImported?.invoke(savedId, task.autoPlaylistId, task.title)
+            onSongImported?.invoke(savedMeta.mediaId, task.autoPlaylistId, savedMeta.title)
         } catch (e: Throwable) {
             if (cancelledTaskIds.remove(task.taskId) || e is CancellationException) {
                 updateTask(task.taskId) {
@@ -632,7 +661,15 @@ class YouTubeDownloadManager(private val context: Context) {
         }
     }
 
-    private fun saveMp3ToMediaStore(mp3File: File, task: DownloadTask): Pair<Long, String> {
+    private data class SavedMp3Meta(
+        val mediaId: Long,
+        val prettyFolder: String,
+        val title: String,
+        val artist: String,
+        val durationMs: Long
+    )
+
+    private fun saveMp3ToMediaStore(mp3File: File, task: DownloadTask): SavedMp3Meta {
         val resolver = context.contentResolver
         val subfolder = task.playlistName
             ?.takeIf { it.isNotBlank() }
@@ -701,7 +738,13 @@ class YouTubeDownloadManager(private val context: Context) {
 
         val mediaId = ContentUris.parseId(insertedUri)
         val prettyFolder = if (subfolder != null) "Música/AuraMusic/$subfolder" else "Música/AuraMusic"
-        return mediaId to prettyFolder
+        return SavedMp3Meta(
+            mediaId = mediaId,
+            prettyFolder = prettyFolder,
+            title = extractedTitle,
+            artist = extractedArtist,
+            durationMs = extractedDurationMs
+        )
     }
 
     private fun updateTask(taskId: String, transform: (DownloadTask) -> DownloadTask) {
@@ -714,7 +757,7 @@ class YouTubeDownloadManager(private val context: Context) {
 
     private fun simplifyErrorMessage(raw: String?): String {
         val text = raw.orEmpty().trim()
-        if (text.isEmpty()) return "Error inesperado. Prueba actualizar el motor yt-dlp."
+        if (text.isEmpty()) return "Error inesperado. Toca Actualizar e inténtalo de nuevo."
         val lower = text.lowercase()
         return when {
             lower.contains("private video") -> "El video es privado y no se puede descargar"
@@ -724,7 +767,7 @@ class YouTubeDownloadManager(private val context: Context) {
             lower.contains("sign in") || lower.contains("age") ->
                 "YouTube requiere inicio de sesión o verificación para este video"
             lower.contains("403") ->
-                "YouTube rechazó la descarga (403). Pulsa 'Actualizar motor' e inténtalo de nuevo."
+                "YouTube rechazó la descarga. Toca Actualizar e inténtalo de nuevo."
             else -> text.lineSequence()
                 .lastOrNull { it.contains("ERROR:", ignoreCase = true) }
                 ?.substringAfter("ERROR:", text)

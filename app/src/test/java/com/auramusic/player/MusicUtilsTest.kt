@@ -5,6 +5,7 @@ import com.auramusic.player.data.model.Song
 import com.auramusic.player.data.model.formatDurationMs
 import com.auramusic.player.data.model.generateWaveformSilhouette
 import com.auramusic.player.data.repository.MusicRepository
+import com.auramusic.player.download.LyricsFetcher
 import com.auramusic.player.download.YouTubeUrlParser
 import com.auramusic.player.playback.CompressorMode
 import com.auramusic.player.playback.STUDIO_10_BANDS
@@ -237,5 +238,52 @@ class MusicUtilsTest {
         assertEquals("Midnight City", playlistPreview.tracks[0].title)
         assertEquals("M83", playlistPreview.tracks[0].artist)
         assertEquals("4:03", playlistPreview.tracks[0].formattedDuration)
+    }
+
+    @Test
+    fun lyricsFetcher_cleansYoutubeMetadataAndConvertsVttToLrc() {
+        val cleaned = LyricsFetcher.cleanTrackMetadata(
+            rawTitle = "Bad Bunny - MONACO (Video Oficial) | Nadie Sabe",
+            rawArtist = "Bad Bunny - Topic"
+        )
+        assertEquals("Bad Bunny", cleaned.artist)
+        assertEquals("MONACO", cleaned.title)
+
+        val vtt = """
+            WEBVTT
+
+            00:00:12.500 --> 00:00:15.000
+            <i>Primera línea</i> de prueba
+
+            00:01:05.250 --> 00:01:08.000
+            Segunda línea
+            en dos renglones
+        """.trimIndent()
+        val lrc = LyricsFetcher.convertVttOrSrtToLrc(vtt)
+        assertNotNull(lrc)
+        assertTrue(lrc!!.contains("[00:12.50]Primera línea de prueba"))
+        assertTrue(lrc.contains("[01:05.25]Segunda línea en dos renglones"))
+
+        assertEquals("ES", LyricsFetcher.detectLanguage("[00:10.00]Cuando te quiero todo cambia en mi corazón pero sin ti"))
+        assertEquals("EN", LyricsFetcher.detectLanguage("[00:10.00]When the night is dark and you know that love is never gone"))
+    }
+
+    @Test
+    fun lyricsFetcher_picksBestSyncedLrcLibCandidate() {
+        val searchJson = """
+            [
+              {"trackName":"Blinding Lights","artistName":"The Weeknd","duration":200,"syncedLyrics":null,"plainLyrics":"Yeah I been tryna call"},
+              {"trackName":"Blinding Lights","artistName":"The Weeknd","duration":201,"syncedLyrics":"[00:13.40]Yeah I've been tryna call","plainLyrics":"Yeah"}
+            ]
+        """.trimIndent()
+        val best = LyricsFetcher.pickBestSearchCandidate(
+            rawJson = searchJson,
+            targetTitle = "Blinding Lights",
+            targetArtist = "The Weeknd",
+            durationSec = 200L
+        )
+        assertNotNull(best)
+        assertTrue(best!!.second)
+        assertEquals("[00:13.40]Yeah I've been tryna call", best.first)
     }
 }

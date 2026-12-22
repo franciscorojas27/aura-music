@@ -25,6 +25,7 @@ import com.auramusic.player.data.model.TrackLyrics
 import com.auramusic.player.data.model.UserPlaylist
 import com.auramusic.player.data.model.formatDurationMs
 import com.auramusic.player.download.DownloadsUiState
+import com.auramusic.player.download.LyricsFetcher
 import com.auramusic.player.download.Mp3Quality
 import com.auramusic.player.download.YouTubeUrlParser
 import com.auramusic.player.playback.AudioOutputDevice
@@ -75,6 +76,7 @@ data class PlaybackUiState(
     val abLoopEndMs: Long? = null,
     val palette: AuraPalette = AuraPalette(),
     val lyrics: TrackLyrics? = null,
+    val isFetchingLyrics: Boolean = false,
     val techInfo: AudioTechInfo? = null,
     val sleepTimer: SleepTimerState = SleepTimerState()
 )
@@ -960,6 +962,49 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun warmUpDownloadEngine() {
         downloadManager.warmUpAsync()
+    }
+
+    fun selectLyricsLanguage(languageCode: String) {
+        _playback.update { state ->
+            val current = state.lyrics ?: return@update state
+            val target = current.languageTracks[languageCode] ?: return@update state
+            state.copy(
+                lyrics = target.copy(
+                    languageTracks = current.languageTracks,
+                    activeLanguage = languageCode
+                )
+            )
+        }
+    }
+
+    fun fetchLyricsForCurrentSong() {
+        val song = _playback.value.currentSong ?: return
+        if (_playback.value.isFetchingLyrics) return
+        viewModelScope.launch {
+            _playback.update { it.copy(isFetchingLyrics = true) }
+            val bundle = runCatching {
+                LyricsFetcher.fetchLyricsBundle(
+                    rawTitle = song.title,
+                    rawArtist = song.artist,
+                    durationSec = song.durationMs / 1000L
+                )
+            }.getOrNull()
+
+            if (bundle != null && bundle.hasAny) {
+                LyricsFetcher.saveLyricsForSong(
+                    context = app,
+                    songId = song.id,
+                    baseFileName = song.title,
+                    bundle = bundle
+                )
+                val reloaded = repository.loadLyricsForSong(song)
+                _playback.update { it.copy(lyrics = reloaded, isFetchingLyrics = false) }
+                showToast("Letra .lrc descargada")
+            } else {
+                _playback.update { it.copy(isFetchingLyrics = false) }
+                showToast("No se encontró letra .lrc para esta canción")
+            }
+        }
     }
 
     fun playDownloadedSong(songId: Long) {

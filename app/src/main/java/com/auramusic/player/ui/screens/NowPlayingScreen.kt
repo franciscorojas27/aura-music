@@ -59,6 +59,7 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -128,7 +129,9 @@ fun NowPlayingScreen(
     onOpenQueue: () -> Unit,
     onOpenEqualizer: () -> Unit,
     onOpenSleepTimer: () -> Unit,
-    onOpenMoreOptions: () -> Unit
+    onOpenMoreOptions: () -> Unit,
+    onFetchLyrics: () -> Unit,
+    onSelectLyricsLanguage: (String) -> Unit
 ) {
     val song = playback.currentSong ?: return
     val palette = LocalAuraPalette.current
@@ -344,8 +347,11 @@ fun NowPlayingScreen(
                     } else {
                         LyricsPanel(
                             lyrics = playback.lyrics,
+                            isFetching = playback.isFetchingLyrics,
                             positionMs = playback.positionMs,
-                            onSeekTo = onSeekTo
+                            onSeekTo = onSeekTo,
+                            onFetchLyrics = onFetchLyrics,
+                            onSelectLanguage = onSelectLyricsLanguage
                         )
                     }
                 }
@@ -640,8 +646,11 @@ private fun MinimalUtilityAction(
 @Composable
 private fun LyricsPanel(
     lyrics: TrackLyrics?,
+    isFetching: Boolean,
     positionMs: Long,
-    onSeekTo: (Long) -> Unit
+    onSeekTo: (Long) -> Unit,
+    onFetchLyrics: () -> Unit,
+    onSelectLanguage: (String) -> Unit
 ) {
     val listState = rememberLazyListState()
 
@@ -663,17 +672,48 @@ private fun LyricsPanel(
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "Sin letras disponibles",
+                    text = "Sin letras guardadas",
                     style = MaterialTheme.typography.titleMedium,
                     color = TextPrimary
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Coloca un archivo .lrc con el mismo nombre junto a tu canción para ver letras sincronizadas.",
+                    text = "Descarga automáticamente la letra sincronizada (.lrc) en español o inglés.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                     textAlign = TextAlign.Center
                 )
+                Spacer(Modifier.height(18.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (isFetching) Color.White.copy(alpha = 0.16f) else Color.White)
+                        .clickable(enabled = !isFetching, onClick = onFetchLyrics)
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isFetching) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                                color = SpotifyGreen
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Buscando .lrc...",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = TextPrimary
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Buscar letra (.lrc)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color(0xFF121212)
+                        )
+                    }
+                }
             }
         }
         return
@@ -690,35 +730,73 @@ private fun LyricsPanel(
         }
     }
 
-    LazyColumn(
-        state = listState,
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.Black.copy(alpha = 0.22f)),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .background(Color.Black.copy(alpha = 0.22f))
     ) {
-        itemsIndexed(lyrics.lines) { idx, line ->
-            val isCurrent = idx == activeIndex
-            Text(
-                text = line.text,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = if (isCurrent) 22.sp else 18.sp,
-                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold
-                ),
-                color = when {
-                    !lyrics.isSynced -> TextPrimary
-                    isCurrent -> Color.White
-                    idx < activeIndex -> Color.White.copy(alpha = 0.45f)
-                    else -> Color.White.copy(alpha = 0.58f)
-                },
+        if (lyrics.languageTracks.size >= 2) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(enabled = lyrics.isSynced) { onSeekTo(line.timeMs) }
-                    .padding(vertical = 2.dp)
-            )
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                lyrics.languageTracks.keys.forEach { lang ->
+                    val selected = lyrics.activeLanguage == lang
+                    val label = when (lang) {
+                        "ES" -> "Español"
+                        "EN" -> "English"
+                        else -> lang
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) SpotifyGreen else Color.White.copy(alpha = 0.12f))
+                            .clickable { onSelectLanguage(lang) }
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) Color(0xFF0A0A0A) else TextPrimary
+                        )
+                    }
+                }
+            }
+        }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            itemsIndexed(lyrics.lines) { idx, line ->
+                val isCurrent = idx == activeIndex
+                Text(
+                    text = line.text,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = if (isCurrent) 22.sp else 18.sp,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold
+                    ),
+                    color = when {
+                        !lyrics.isSynced -> TextPrimary
+                        isCurrent -> Color.White
+                        idx < activeIndex -> Color.White.copy(alpha = 0.45f)
+                        else -> Color.White.copy(alpha = 0.58f)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = lyrics.isSynced) { onSeekTo(line.timeMs) }
+                        .padding(vertical = 2.dp)
+                )
+            }
         }
     }
 }
