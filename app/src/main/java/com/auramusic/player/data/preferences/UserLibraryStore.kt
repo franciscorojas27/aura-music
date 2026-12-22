@@ -6,12 +6,16 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.auramusic.player.data.model.AppSettings
 import com.auramusic.player.data.model.CustomEqPreset
+import com.auramusic.player.data.model.PersistedDownloadRecord
 import com.auramusic.player.data.model.PersistedEqSettings
 import com.auramusic.player.data.model.PersistedUserData
+import com.auramusic.player.data.model.SongMetadataOverride
 import com.auramusic.player.data.model.SortOption
 import com.auramusic.player.data.model.UserPlaylist
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -182,5 +186,70 @@ class UserLibraryStore(private val context: Context) {
                 repeatMode = repeatMode
             )
         }
+    }
+
+    suspend fun updateAppSettings(transform: (AppSettings) -> AppSettings) {
+        update { state -> state.copy(appSettings = transform(state.appSettings)) }
+    }
+
+    suspend fun addDownloadRecord(record: PersistedDownloadRecord) {
+        update { state ->
+            val filtered = state.downloadHistory.filterNot { it.videoId == record.videoId }
+            state.copy(downloadHistory = (listOf(record) + filtered).take(300))
+        }
+    }
+
+    suspend fun clearDownloadHistory() {
+        update { state -> state.copy(downloadHistory = emptyList()) }
+    }
+
+    suspend fun setLyricsOffsetMs(songId: Long, offsetMs: Long) {
+        val clamped = offsetMs.coerceIn(-10_000L, 10_000L)
+        update { state ->
+            val next = if (clamped == 0L) {
+                state.lyricsOffsetsMs - songId
+            } else {
+                state.lyricsOffsetsMs + (songId to clamped)
+            }
+            state.copy(lyricsOffsetsMs = next)
+        }
+    }
+
+    suspend fun setSongMetadataOverride(songId: Long, override: SongMetadataOverride?) {
+        update { state ->
+            val next = if (override == null) {
+                state.songMetadataOverrides - songId
+            } else {
+                state.songMetadataOverrides + (songId to override)
+            }
+            state.copy(songMetadataOverrides = next)
+        }
+    }
+
+    suspend fun removeSongReferences(songId: Long) {
+        update { state ->
+            state.copy(
+                favoriteSongIds = state.favoriteSongIds - songId,
+                playCounts = state.playCounts - songId,
+                recentSongIds = state.recentSongIds.filterNot { it == songId },
+                playlists = state.playlists.map { pl ->
+                    pl.copy(songIds = pl.songIds.filterNot { it == songId })
+                },
+                lyricsOffsetsMs = state.lyricsOffsetsMs - songId,
+                songMetadataOverrides = state.songMetadataOverrides - songId
+            )
+        }
+    }
+
+    suspend fun exportBackupJson(): String {
+        val data = userDataFlow.first()
+        return json.encodeToString(data)
+    }
+
+    suspend fun importBackupJson(rawJson: String): Boolean {
+        val parsed = runCatching { json.decodeFromString<PersistedUserData>(rawJson) }.getOrNull()
+            ?: return false
+        update { parsed }
+        return true
     }
 }

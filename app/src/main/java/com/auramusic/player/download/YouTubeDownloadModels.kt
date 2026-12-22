@@ -47,7 +47,8 @@ data class YouTubeTrackCandidate(
     val durationSec: Long,
     val thumbnailUrl: String,
     val videoUrl: String,
-    val selected: Boolean = true
+    val selected: Boolean = true,
+    val alreadyDownloaded: Boolean = false
 ) {
     val formattedDuration: String
         get() {
@@ -103,10 +104,14 @@ data class DownloadsUiState(
     val engineVersion: String? = null,
     val engineMessage: String? = null,
     val isAnalyzing: Boolean = false,
+    val isSearching: Boolean = false,
     val analyzeError: String? = null,
     val preview: YouTubePreview? = null,
+    val searchResults: List<YouTubeTrackCandidate> = emptyList(),
     val selectedQuality: Mp3Quality = Mp3Quality.HIGH_320,
     val createPlaylistForBatch: Boolean = true,
+    val hasYouTubeSession: Boolean = false,
+    val downloadedVideoIds: Set<String> = emptySet(),
     val tasks: List<DownloadTask> = emptyList()
 ) {
     val activeCount: Int
@@ -269,7 +274,7 @@ object YouTubeUrlParser {
         )
     }
 
-    private fun extractYtInitialDataJson(html: String): String? {
+    internal fun extractYtInitialDataJson(html: String): String? {
         val markers = listOf("var ytInitialData = ", "window[\"ytInitialData\"] = ", "ytInitialData = ")
         var startIdx = -1
         for (marker in markers) {

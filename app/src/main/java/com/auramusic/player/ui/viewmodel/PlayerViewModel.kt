@@ -2,7 +2,11 @@ package com.auramusic.player.ui.viewmodel
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
@@ -14,12 +18,14 @@ import androidx.media3.session.SessionToken
 import com.auramusic.player.AuraApplication
 import com.auramusic.player.data.artwork.loadArtworkBitmap
 import com.auramusic.player.data.model.Album
+import com.auramusic.player.data.model.AppSettings
 import com.auramusic.player.data.model.Artist
 import com.auramusic.player.data.model.AudioTechInfo
 import com.auramusic.player.data.model.CustomEqPreset
 import com.auramusic.player.data.model.MusicFolder
 import com.auramusic.player.data.model.PersistedUserData
 import com.auramusic.player.data.model.Song
+import com.auramusic.player.data.model.SongMetadataOverride
 import com.auramusic.player.data.model.SortOption
 import com.auramusic.player.data.model.TrackLyrics
 import com.auramusic.player.data.model.UserPlaylist
@@ -27,6 +33,7 @@ import com.auramusic.player.data.model.formatDurationMs
 import com.auramusic.player.download.DownloadsUiState
 import com.auramusic.player.download.LyricsFetcher
 import com.auramusic.player.download.Mp3Quality
+import com.auramusic.player.download.YouTubeTrackCandidate
 import com.auramusic.player.download.YouTubeUrlParser
 import com.auramusic.player.playback.AudioOutputDevice
 import com.auramusic.player.playback.CompressorMode
@@ -35,6 +42,7 @@ import com.auramusic.player.playback.MusicPlaybackService
 import com.auramusic.player.playback.StudioEqPreset
 import com.auramusic.player.ui.theme.AuraPalette
 import com.auramusic.player.ui.theme.extractAuraPalette
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,11 +51,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 
 enum class LibraryFilter(val label: String) {
     ALL("Todas"),
@@ -76,6 +88,7 @@ data class PlaybackUiState(
     val abLoopEndMs: Long? = null,
     val palette: AuraPalette = AuraPalette(),
     val lyrics: TrackLyrics? = null,
+    val lyricsOffsetMs: Long = 0L,
     val isFetchingLyrics: Boolean = false,
     val techInfo: AudioTechInfo? = null,
     val sleepTimer: SleepTimerState = SleepTimerState()
@@ -145,13 +158,56 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val userDataFlow: StateFlow<PersistedUserData> = userStore.userDataFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, PersistedUserData())
 
+    val appSettings: StateFlow<AppSettings> = userDataFlow
+        .map { it.appSettings }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+
+    val downloadHistoryCount: StateFlow<Int> = userDataFlow
+        .map { it.downloadHistory.size }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    val allDeviceFolders: StateFlow<List<MusicFolder>> = _allSongs
+        .map { rawSongs ->
+            rawSongs.groupBy { it.folderPath }
+                .entries
+                .map { (path, group) ->
+                    MusicFolder(
+                        name = group.first().folderName,
+                        path = path,
+                        songs = group.sortedBy { it.title.lowercase() }
+                    )
+                }
+                .sortedBy { it.name.lowercase() }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     val libraryState: StateFlow<LibraryUiState> = combine(
         _allSongs,
         userDataFlow,
         _searchQuery,
         _activeFilter,
         combine(_isScanning, _hasLoadedOnce) { s, h -> s to h }
-    ) { songs, userData, query, filter, (scanning, loaded) ->
+    ) { rawSongs, userData, query, filter, (scanning, loaded) ->
+        val excludedPaths = userData.appSettings.excludedFolderPaths
+        val overrides = userData.songMetadataOverrides
+
+        val songs = rawSongs
+            .filterNot { it.folderPath in excludedPaths }
+            .map { song ->
+                val ov = overrides[song.id]
+                if (ov == null) {
+                    song
+                } else {
+                    song.copy(
+                        title = ov.title?.takeIf { it.isNotBlank() } ?: song.title,
+                        artist = ov.artist?.takeIf { it.isNotBlank() } ?: song.artist,
+                        album = ov.album?.takeIf { it.isNotBlank() } ?: song.album,
+                        year = ov.year ?: song.year,
+                        customCoverPath = ov.customCoverPath ?: song.customCoverPath
+                    )
+                }
+            }
+
         val sortOption = runCatching { SortOption.valueOf(userData.sortOptionName) }
             .getOrDefault(SortOption.DATE_ADDED)
 
@@ -298,12 +354,39 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         restoreSavedEq()
+        observeUserSettingsAndHistory()
         connectController()
         startProgressTicker()
         setupDownloadImportBridge()
     }
 
+    private fun observeUserSettingsAndHistory() {
+        viewModelScope.launch {
+            var hydratedOnce = false
+            userStore.userDataFlow.collect { data ->
+                app.volumeNormalizerProcessor.enabled = data.appSettings.volumeNormalizationEnabled
+                downloadManager.syncAppSettings(data.appSettings)
+                if (!hydratedOnce && data.downloadHistory.isNotEmpty()) {
+                    hydratedOnce = true
+                    downloadManager.hydrateHistory(data.downloadHistory)
+                }
+                val currentId = _playback.value.currentSong?.id
+                if (currentId != null) {
+                    val savedOffset = data.lyricsOffsetsMs[currentId] ?: 0L
+                    if (_playback.value.lyricsOffsetMs != savedOffset) {
+                        _playback.update { it.copy(lyricsOffsetMs = savedOffset) }
+                    }
+                }
+            }
+        }
+    }
+
     private fun setupDownloadImportBridge() {
+        downloadManager.onDownloadPersisted = { record ->
+            viewModelScope.launch {
+                userStore.addDownloadRecord(record)
+            }
+        }
         downloadManager.onSongImported = { songId, autoPlaylistId, title ->
             viewModelScope.launch {
                 if (!autoPlaylistId.isNullOrBlank()) {
@@ -311,6 +394,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 val scanned = repository.scanDeviceMusic()
                 _allSongs.value = scanned
+                downloadManager.updateLibraryTitleKeys(scanned.map { it.title })
                 _hasLoadedOnce.value = true
                 syncFromController()
                 showToast("Guardado en MP3: $title")
@@ -403,6 +487,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             _isScanning.value = true
             val scanned = repository.scanDeviceMusic()
             _allSongs.value = scanned
+            downloadManager.updateLibraryTitleKeys(scanned.map { it.title })
             _isScanning.value = false
             _hasLoadedOnce.value = true
             syncFromController()
@@ -875,14 +960,31 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _downloadUrlInput.value = extracted
         _openDownloadsTabSignal.value = System.currentTimeMillis()
         if (YouTubeUrlParser.parseYouTubeLink(extracted) != null) {
-            downloadManager.analyzeUrl(extracted)
+            downloadManager.analyzeOrSearch(extracted)
         } else {
             showToast("Pega un enlace de YouTube o YouTube Music")
         }
     }
 
     fun analyzeYouTubeUrl(rawUrl: String, forcePlaylist: Boolean? = null) {
-        downloadManager.analyzeUrl(rawUrl, forcePlaylist)
+        downloadManager.analyzeOrSearch(rawUrl, forcePlaylist)
+    }
+
+    fun downloadSearchTrack(track: YouTubeTrackCandidate) {
+        val count = downloadManager.enqueueSingleSearchTrack(track)
+        if (count > 0) {
+            showToast("Descargando: ${track.title}")
+        }
+    }
+
+    fun onYouTubeSessionSaved() {
+        val active = downloadManager.refreshYouTubeSessionStatus()
+        showToast(if (active) "Cuenta de YouTube conectada" else "No se detectó sesión activa")
+    }
+
+    fun disconnectYouTubeSession() {
+        downloadManager.disconnectYouTubeSession()
+        showToast("Sesión de YouTube desconectada")
     }
 
     fun setDownloadQuality(quality: Mp3Quality) {
@@ -902,7 +1004,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun clearDownloadPreview() {
-        downloadManager.clearPreview()
+        downloadManager.clearPreviewAndSearch()
     }
 
     fun startDownloadFromPreview() {
@@ -962,6 +1064,227 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun warmUpDownloadEngine() {
         downloadManager.warmUpAsync()
+    }
+
+    // Settings & Backup
+    fun setVolumeNormalization(enabled: Boolean) {
+        app.volumeNormalizerProcessor.enabled = enabled
+        viewModelScope.launch {
+            userStore.updateAppSettings { it.copy(volumeNormalizationEnabled = enabled) }
+            showToast(if (enabled) "Normalización de volumen activada" else "Normalización desactivada")
+        }
+    }
+
+    fun setDefaultMp3Quality(quality: Mp3Quality) {
+        downloadManager.setQuality(quality)
+        viewModelScope.launch {
+            userStore.updateAppSettings { it.copy(defaultMp3QualityName = quality.name) }
+        }
+    }
+
+    fun setAutoDownloadLyrics(enabled: Boolean) {
+        viewModelScope.launch {
+            userStore.updateAppSettings { it.copy(autoDownloadLyrics = enabled) }
+        }
+    }
+
+    fun setPreferredLyricsLanguage(lang: String) {
+        viewModelScope.launch {
+            userStore.updateAppSettings { it.copy(preferredLyricsLanguage = lang) }
+        }
+    }
+
+    fun toggleExcludedFolder(folderPath: String) {
+        viewModelScope.launch {
+            userStore.updateAppSettings { current ->
+                val next = if (folderPath in current.excludedFolderPaths) {
+                    current.excludedFolderPaths - folderPath
+                } else {
+                    current.excludedFolderPaths + folderPath
+                }
+                current.copy(excludedFolderPaths = next)
+            }
+        }
+    }
+
+    fun clearDownloadHistory() {
+        downloadManager.clearFinishedTasks()
+        viewModelScope.launch {
+            userStore.clearDownloadHistory()
+            showToast("Historial de descargas limpiado")
+        }
+    }
+
+    fun exportBackupToUri(uri: Uri) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val payload = userStore.exportBackupJson()
+                    app.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(payload.toByteArray(Charsets.UTF_8))
+                    } != null
+                }.getOrDefault(false)
+            }
+            showToast(if (ok) "Respaldo exportado correctamente" else "No se pudo exportar el respaldo")
+        }
+    }
+
+    fun importBackupFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val raw = app.contentResolver.openInputStream(uri)
+                        ?.bufferedReader(Charsets.UTF_8)
+                        ?.use { it.readText() }
+                        ?: return@runCatching false
+                    userStore.importBackupJson(raw)
+                }.getOrDefault(false)
+            }
+            if (ok) {
+                val restored = userStore.userDataFlow.first()
+                audioFx.restoreFromPersisted(restored.eqSettings)
+                downloadManager.hydrateHistory(restored.downloadHistory)
+                showToast("Respaldo restaurado correctamente")
+            } else {
+                showToast("Archivo de respaldo inválido")
+            }
+        }
+    }
+
+    // Lyrics Offset & On-Demand Search
+    fun adjustCurrentLyricsOffset(deltaMs: Long) {
+        val song = _playback.value.currentSong ?: return
+        val next = (_playback.value.lyricsOffsetMs + deltaMs).coerceIn(-10_000L, 10_000L)
+        _playback.update { it.copy(lyricsOffsetMs = next) }
+        viewModelScope.launch {
+            userStore.setLyricsOffsetMs(song.id, next)
+        }
+    }
+
+    fun resetCurrentLyricsOffset() {
+        val song = _playback.value.currentSong ?: return
+        _playback.update { it.copy(lyricsOffsetMs = 0L) }
+        viewModelScope.launch {
+            userStore.setLyricsOffsetMs(song.id, 0L)
+        }
+    }
+
+    // Tag Editor & Delete Song
+    fun saveSongTagEdits(song: Song, title: String, artist: String, album: String, year: Int?) {
+        viewModelScope.launch {
+            val existingOverride = userDataFlow.value.songMetadataOverrides[song.id]
+            userStore.setSongMetadataOverride(
+                song.id,
+                SongMetadataOverride(
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    year = year,
+                    customCoverPath = existingOverride?.customCoverPath
+                )
+            )
+            // Best-effort MediaStore metadata update for files owned by Aura Music
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    if (song.contentUri.isNotBlank()) {
+                        val values = ContentValues().apply {
+                            put(MediaStore.Audio.Media.TITLE, title)
+                            put(MediaStore.Audio.Media.ARTIST, artist)
+                            put(MediaStore.Audio.Media.ALBUM, album)
+                            if (year != null && year > 0) put(MediaStore.Audio.Media.YEAR, year)
+                        }
+                        app.contentResolver.update(Uri.parse(song.contentUri), values, null, null)
+                    }
+                }
+            }
+            delay(80L)
+            syncFromController()
+            showToast("Información actualizada")
+        }
+    }
+
+    fun saveSongCustomCover(song: Song, imageUri: Uri) {
+        viewModelScope.launch {
+            val savedPath = withContext(Dispatchers.IO) {
+                runCatching {
+                    val coversDir = File(app.filesDir, "covers").apply { mkdirs() }
+                    val destFile = File(coversDir, "song_${song.id}.jpg")
+                    val decoded = app.contentResolver.openInputStream(imageUri)?.use { input ->
+                        BitmapFactory.decodeStream(input)
+                    } ?: return@runCatching null
+
+                    // Center-crop to crisp 1:1 square up to 720px
+                    val side = minOf(decoded.width, decoded.height)
+                    val x = (decoded.width - side) / 2
+                    val y = (decoded.height - side) / 2
+                    val square = Bitmap.createBitmap(decoded, x, y, side, side)
+                    val finalBmp = if (side > 720) {
+                        Bitmap.createScaledBitmap(square, 720, 720, true)
+                    } else {
+                        square
+                    }
+                    FileOutputStream(destFile).use { out ->
+                        finalBmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                    }
+                    if (finalBmp !== square) finalBmp.recycle()
+                    if (square !== decoded) square.recycle()
+                    decoded.recycle()
+                    destFile.absolutePath
+                }.getOrNull()
+            }
+
+            if (savedPath != null) {
+                val existing = userDataFlow.value.songMetadataOverrides[song.id]
+                userStore.setSongMetadataOverride(
+                    song.id,
+                    (existing ?: SongMetadataOverride()).copy(customCoverPath = savedPath)
+                )
+                delay(80L)
+                syncFromController()
+                showToast("Portada actualizada")
+            } else {
+                showToast("No se pudo cargar la imagen")
+            }
+        }
+    }
+
+    fun resetSongTagOverrides(song: Song) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { File(app.filesDir, "covers/song_${song.id}.jpg").delete() }
+            }
+            userStore.setSongMetadataOverride(song.id, null)
+            delay(80L)
+            syncFromController()
+            showToast("Información original restaurada")
+        }
+    }
+
+    fun onSongDeletedFromDevice(songId: Long) {
+        viewModelScope.launch {
+            val controller = mediaController
+            if (controller != null) {
+                val idx = (0 until controller.mediaItemCount).firstOrNull {
+                    controller.getMediaItemAt(it).mediaId == songId.toString()
+                }
+                if (idx != null) {
+                    controller.removeMediaItem(idx)
+                }
+            }
+            withContext(Dispatchers.IO) {
+                val lyricsDir = File(app.filesDir, "lyrics")
+                listOf("song_$songId.lrc", "song_$songId.es.lrc", "song_$songId.en.lrc").forEach { name ->
+                    runCatching { File(lyricsDir, name).delete() }
+                }
+                runCatching { File(app.filesDir, "covers/song_$songId.jpg").delete() }
+            }
+            userStore.removeSongReferences(songId)
+            val scanned = repository.scanDeviceMusic()
+            _allSongs.value = scanned
+            downloadManager.updateLibraryTitleKeys(scanned.map { it.title })
+            syncFromController()
+            showToast("Canción eliminada")
+        }
     }
 
     fun selectLyricsLanguage(languageCode: String) {
@@ -1031,7 +1354,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun syncFromController() {
         val controller = mediaController ?: return
-        val byId = _allSongs.value.associateBy { it.id.toString() }
+        val effectiveSongs = libraryState.value.allSongs.ifEmpty { _allSongs.value }
+        val byId = effectiveSongs.associateBy { it.id.toString() }
 
         val queueSongs = (0 until controller.mediaItemCount).mapNotNull { idx ->
             val item = controller.getMediaItemAt(idx)
@@ -1061,6 +1385,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         if (currentSong != null && currentSong.id != prevSongId) {
+            val savedOffset = userDataFlow.value.lyricsOffsetsMs[currentSong.id] ?: 0L
+            _playback.update { it.copy(lyricsOffsetMs = savedOffset) }
             updatePaletteForSong(currentSong)
             loadLyricsForSong(currentSong)
             loadTechInfoForSong(currentSong)

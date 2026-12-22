@@ -14,6 +14,7 @@ import com.auramusic.player.playback.AudioFxController
 import com.auramusic.player.playback.AudioOutputMonitor
 import com.auramusic.player.playback.MonoMixAudioProcessor
 import com.auramusic.player.playback.RealtimeSpectrumAnalyzer
+import com.auramusic.player.playback.VolumeNormalizerAudioProcessor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,6 +31,7 @@ class AuraApplication : Application(), ImageLoaderFactory {
     val audioOutputMonitor: AudioOutputMonitor by lazy { AudioOutputMonitor(applicationContext) }
     val spectrumAnalyzer: RealtimeSpectrumAnalyzer by lazy { RealtimeSpectrumAnalyzer(bandCount = 32) }
     val monoMixProcessor: MonoMixAudioProcessor by lazy { MonoMixAudioProcessor() }
+    val volumeNormalizerProcessor: VolumeNormalizerAudioProcessor by lazy { VolumeNormalizerAudioProcessor() }
     val downloadManager: YouTubeDownloadManager by lazy { YouTubeDownloadManager(applicationContext) }
 
     override fun onCreate() {

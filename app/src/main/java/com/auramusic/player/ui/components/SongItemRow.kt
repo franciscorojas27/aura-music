@@ -17,9 +17,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MoreVert
@@ -152,6 +153,8 @@ fun SongOptionsBottomSheet(
     onAddToQueue: () -> Unit,
     onToggleFavorite: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    onEditTags: () -> Unit,
+    onDeleteSong: (() -> Unit)? = null,
     onShare: () -> Unit,
     onRemoveFromCurrentPlaylist: (() -> Unit)? = null
 ) {
@@ -250,6 +253,14 @@ fun SongOptionsBottomSheet(
                 )
             }
             SheetActionItem(
+                icon = Icons.Rounded.Edit,
+                title = "Editar información y portada",
+                onClick = {
+                    onDismiss()
+                    onEditTags()
+                }
+            )
+            SheetActionItem(
                 icon = Icons.Rounded.Share,
                 title = "Compartir archivo",
                 onClick = {
@@ -257,6 +268,18 @@ fun SongOptionsBottomSheet(
                     onDismiss()
                 }
             )
+            if (onDeleteSong != null) {
+                SheetActionItem(
+                    icon = Icons.Rounded.DeleteForever,
+                    title = "Eliminar canción del dispositivo",
+                    iconTint = Color(0xFFFF8A80),
+                    titleColor = Color(0xFFFF8A80),
+                    onClick = {
+                        onDismiss()
+                        onDeleteSong()
+                    }
+                )
+            }
 
             Spacer(Modifier.height(10.dp))
             Row(
@@ -292,6 +315,7 @@ private fun SheetActionItem(
     icon: ImageVector,
     title: String,
     iconTint: Color = TextSecondary,
+    titleColor: Color = TextPrimary,
     onClick: () -> Unit
 ) {
     Row(
@@ -312,7 +336,7 @@ private fun SheetActionItem(
         Text(
             text = title,
             style = MaterialTheme.typography.bodyLarge,
-            color = TextPrimary
+            color = titleColor
         )
     }
 }

@@ -17,13 +17,15 @@ import coil.request.Options
 import com.auramusic.player.data.model.AudioArtworkRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
 class AudioArtworkKeyer : Keyer<AudioArtworkRequest> {
     override fun key(data: AudioArtworkRequest, options: Options): String {
+        val customSuffix = data.customCoverPath?.let { "_c${File(it).lastModified()}" }.orEmpty()
         return if (data.albumId > 0L) {
-            "aura_album_art_${data.albumId}_${data.songId}"
+            "aura_album_art_${data.albumId}_${data.songId}$customSuffix"
         } else {
-            "aura_song_art_${data.contentUri}"
+            "aura_song_art_${data.contentUri}$customSuffix"
         }
     }
 }
@@ -69,6 +71,17 @@ private fun decodeAudioArtwork(
     request: AudioArtworkRequest,
     maxDimension: Int
 ): Bitmap? {
+    // 0. User-selected custom cover art override
+    request.customCoverPath?.takeIf { it.isNotBlank() }?.let { path ->
+        val file = File(path)
+        if (file.exists() && file.canRead()) {
+            val bytes = runCatching { file.readBytes() }.getOrNull()
+            if (bytes != null && bytes.isNotEmpty()) {
+                decodeSampledBitmapFromBytes(bytes, maxDimension)?.let { return it }
+            }
+        }
+    }
+
     // 1. High-resolution embedded ID3 / Vorbis / FLAC / MP4 cover art
     if (request.contentUri.isNotBlank()) {
         val uri = Uri.parse(request.contentUri)

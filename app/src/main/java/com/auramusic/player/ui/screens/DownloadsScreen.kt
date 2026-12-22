@@ -23,15 +23,16 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -89,6 +90,8 @@ fun DownloadsTab(
     onSelectAllCandidates: (Boolean) -> Unit,
     onClearPreview: () -> Unit,
     onStartDownloadPreview: () -> Unit,
+    onDownloadSearchTrack: (YouTubeTrackCandidate) -> Unit,
+    onOpenYouTubeAccount: () -> Unit,
     onCancelTask: (String) -> Unit,
     onCancelAll: () -> Unit,
     onRetryTask: (String) -> Unit,
@@ -126,13 +129,32 @@ fun DownloadsTab(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "YouTube y YT Music directo a tu biblioteca",
+                        text = "Busca canciones o pega enlaces de YouTube",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
                 }
 
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(8.dp))
+
+                // YouTube account session icon (for sign-in / age-restricted tracks)
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(ObsidianElevated)
+                        .clickable(onClick = onOpenYouTubeAccount)
+                        .padding(8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AccountCircle,
+                        contentDescription = if (state.hasYouTubeSession) "Cuenta conectada" else "Conectar cuenta",
+                        tint = if (state.hasYouTubeSession) SpotifyGreen else TextSecondary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+
+                Spacer(Modifier.width(6.dp))
 
                 val engineBusy = state.engineStatus == EngineStatus.INITIALIZING ||
                     state.engineStatus == EngineStatus.UPDATING
@@ -192,7 +214,7 @@ fun DownloadsTab(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Link,
+                        imageVector = Icons.Rounded.Search,
                         contentDescription = null,
                         tint = TextMuted,
                         modifier = Modifier.size(20.dp)
@@ -201,7 +223,7 @@ fun DownloadsTab(
                     Box(modifier = Modifier.weight(1f)) {
                         if (urlInput.isEmpty()) {
                             Text(
-                                text = "Pega link de canción o playlist...",
+                                text = "Busca canción o pega link de YouTube...",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = TextMuted,
                                 maxLines = 1,
@@ -301,8 +323,11 @@ fun DownloadsTab(
                     }
                 }
 
-                // Analyze CTA button
-                val canAnalyze = urlInput.isNotBlank() && !state.isAnalyzing
+                // Search / Analyze CTA button
+                val busy = state.isAnalyzing || state.isSearching
+                val canAnalyze = urlInput.isNotBlank() && !busy
+                val looksLikeLink = urlInput.contains("youtu", ignoreCase = true) ||
+                    urlInput.contains("http", ignoreCase = true)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -315,7 +340,7 @@ fun DownloadsTab(
                         .padding(vertical = 13.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (state.isAnalyzing) {
+                    if (busy) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
@@ -324,7 +349,7 @@ fun DownloadsTab(
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                text = "Analizando enlace...",
+                                text = if (state.isSearching) "Buscando canciones..." else "Analizando enlace...",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = TextPrimary
                             )
@@ -332,14 +357,14 @@ fun DownloadsTab(
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Rounded.Download,
+                                imageVector = if (looksLikeLink) Icons.Rounded.Download else Icons.Rounded.Search,
                                 contentDescription = null,
                                 tint = if (canAnalyze) Color(0xFF0A0A0A) else TextMuted,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Analizar enlace",
+                                text = if (looksLikeLink) "Analizar enlace" else "Buscar en YouTube",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (canAnalyze) Color(0xFF0A0A0A) else TextMuted
                             )
@@ -379,6 +404,42 @@ fun DownloadsTab(
                         )
                     }
                 }
+            }
+        }
+
+        // Search Results Section
+        if (state.searchResults.isNotEmpty()) {
+            item(key = "search_results_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Resultados (${state.searchResults.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Cerrar",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onClearPreview)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            items(
+                items = state.searchResults,
+                key = { "search_${it.id}" }
+            ) { result ->
+                SearchResultRow(
+                    candidate = result,
+                    onDownload = { onDownloadSearchTrack(result) }
+                )
             }
         }
 
@@ -696,7 +757,7 @@ fun DownloadsTab(
                     onPlay = { task.savedSongId?.let(onPlayDownloadedSong) }
                 )
             }
-        } else if (state.preview == null && !state.isAnalyzing) {
+        } else if (state.preview == null && state.searchResults.isEmpty() && !state.isAnalyzing && !state.isSearching) {
             item(key = "tips_card") {
                 Column(
                     modifier = Modifier
@@ -721,22 +782,102 @@ fun DownloadsTab(
                         )
                     }
                     Text(
-                        text = "• Pega cualquier enlace de YouTube o YouTube Music (canción individual o playlist completa).",
+                        text = "• Escribe el nombre de una canción o pega cualquier link de YouTube / YT Music (canción o playlist).",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
                     Text(
-                        text = "• También puedes tocar Compartir → Aura Music desde la app de YouTube para abrirlo aquí al instante.",
+                        text = "• Las descargas continúan en segundo plano con notificación incluso con la pantalla apagada.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
                     Text(
-                        text = "• Los MP3 se guardan con portada, metadatos y letras sincronizadas (.lrc en español e inglés) en tu biblioteca automáticamente.",
+                        text = "• Los MP3 incluyen portada cuadrada, metadatos y letras sincronizadas (.lrc en español e inglés).",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SearchResultRow(
+    candidate: YouTubeTrackCandidate,
+    onDownload: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(ObsidianSurface)
+            .clickable(onClick = onDownload)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        YouTubeThumbnail(
+            url = candidate.thumbnailUrl,
+            sizeDp = 50,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp))
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = candidate.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = buildString {
+                        append(candidate.artist)
+                        if (candidate.formattedDuration.isNotEmpty()) {
+                            append(" • ")
+                            append(candidate.formattedDuration)
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (candidate.alreadyDownloaded) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(SpotifyGreen.copy(alpha = 0.16f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = "Ya descargada",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SpotifyGreen
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(if (candidate.alreadyDownloaded) ObsidianElevated else SpotifyGreen)
+                .clickable(onClick = onDownload),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (candidate.alreadyDownloaded) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
+                contentDescription = "Descargar MP3",
+                tint = if (candidate.alreadyDownloaded) SpotifyGreen else Color(0xFF0A0A0A),
+                modifier = Modifier.size(19.dp)
+            )
         }
     }
 }
@@ -778,19 +919,37 @@ private fun PlaylistCandidateRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = buildString {
-                    append(candidate.artist)
-                    if (candidate.formattedDuration.isNotEmpty()) {
-                        append(" • ")
-                        append(candidate.formattedDuration)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = buildString {
+                        append(candidate.artist)
+                        if (candidate.formattedDuration.isNotEmpty()) {
+                            append(" • ")
+                            append(candidate.formattedDuration)
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (candidate.alreadyDownloaded) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(SpotifyGreen.copy(alpha = 0.16f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = "Ya descargada",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SpotifyGreen
+                        )
                     }
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+                }
+            }
         }
     }
 }

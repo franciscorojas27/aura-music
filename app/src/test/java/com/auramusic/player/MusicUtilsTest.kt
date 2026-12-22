@@ -1,12 +1,18 @@
 package com.auramusic.player
 
+import com.auramusic.player.data.model.AppSettings
 import com.auramusic.player.data.model.AudioTechInfo
+import com.auramusic.player.data.model.PersistedDownloadRecord
+import com.auramusic.player.data.model.PersistedUserData
 import com.auramusic.player.data.model.Song
 import com.auramusic.player.data.model.formatDurationMs
 import com.auramusic.player.data.model.generateWaveformSilhouette
 import com.auramusic.player.data.repository.MusicRepository
 import com.auramusic.player.download.LyricsFetcher
+import com.auramusic.player.download.YouTubeSearchFetcher
 import com.auramusic.player.download.YouTubeUrlParser
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import com.auramusic.player.playback.CompressorMode
 import com.auramusic.player.playback.STUDIO_10_BANDS
 import com.auramusic.player.playback.StudioEqPreset
@@ -285,5 +291,59 @@ class MusicUtilsTest {
         assertNotNull(best)
         assertTrue(best!!.second)
         assertEquals("[00:13.40]Yeah I've been tryna call", best.first)
+    }
+
+    @Test
+    fun youtubeSearchFetcher_parsesVideoRenderersAndSkipsLives() {
+        val html = """
+            <html><script>var ytInitialData = {
+              "contents":{"items":[
+                {"videoRenderer":{
+                  "videoId":"vidAAA11111",
+                  "title":{"runs":[{"text":"Monaco"}]},
+                  "ownerText":{"runs":[{"text":"Bad Bunny"}]},
+                  "lengthText":{"simpleText":"4:27"}
+                }},
+                {"videoRenderer":{
+                  "videoId":"vidLIVE2222",
+                  "title":{"runs":[{"text":"24/7 Lo-fi Radio Live"}]},
+                  "ownerText":{"runs":[{"text":"Lofi Girl"}]}
+                }}
+              ]}
+            };</script></html>
+        """.trimIndent()
+        val results = YouTubeSearchFetcher.parseSearchHtml(html, limit = 10)
+        assertEquals(1, results.size)
+        assertEquals("vidAAA11111", results[0].id)
+        assertEquals("Monaco", results[0].title)
+        assertEquals("Bad Bunny", results[0].artist)
+        assertEquals(267L, results[0].durationSec)
+    }
+
+    @Test
+    fun persistedUserData_backupJsonRoundTripsCleanly() {
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val original = PersistedUserData(
+            favoriteSongIds = setOf(10L, 20L),
+            appSettings = AppSettings(
+                defaultMp3QualityName = "VERY_GOOD_256",
+                autoDownloadLyrics = true,
+                preferredLyricsLanguage = "EN",
+                volumeNormalizationEnabled = true,
+                excludedFolderPaths = setOf("/storage/emulated/0/WhatsApp")
+            ),
+            downloadHistory = listOf(
+                PersistedDownloadRecord(
+                    videoId = "abc12345678",
+                    title = "Song A",
+                    artist = "Artist A",
+                    lyricsBadge = "LRC ES/EN"
+                )
+            ),
+            lyricsOffsetsMs = mapOf(10L to -500L)
+        )
+        val encoded = json.encodeToString(original)
+        val decoded = json.decodeFromString<PersistedUserData>(encoded)
+        assertEquals(original, decoded)
     }
 }

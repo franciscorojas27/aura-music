@@ -1,13 +1,16 @@
 package com.auramusic.player.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -67,16 +70,20 @@ import com.auramusic.player.ui.screens.CollectionDetailScreen
 import com.auramusic.player.ui.screens.CreatePlaylistDialog
 import com.auramusic.player.ui.screens.DownloadsTab
 import com.auramusic.player.ui.screens.EmptyLibraryScreen
+import com.auramusic.player.ui.screens.FullScreenLyricsOverlay
 import com.auramusic.player.ui.screens.LibraryCollectionsTab
 import com.auramusic.player.ui.screens.NowPlayingScreen
 import com.auramusic.player.ui.screens.PermissionOnboardingScreen
 import com.auramusic.player.ui.screens.PlaylistPickerDialog
 import com.auramusic.player.ui.screens.QueueBottomSheet
+import com.auramusic.player.ui.screens.SettingsScreen
 import com.auramusic.player.ui.screens.SignalPathBottomSheet
 import com.auramusic.player.ui.screens.SleepTimerBottomSheet
 import com.auramusic.player.ui.screens.SongsTab
 import com.auramusic.player.ui.screens.SpeedAndPitchBottomSheet
 import com.auramusic.player.ui.screens.StudioEqualizerScreen
+import com.auramusic.player.ui.screens.TagEditorDialog
+import com.auramusic.player.ui.screens.YouTubeLoginOverlay
 import com.auramusic.player.ui.theme.AuraMusicTheme
 import com.auramusic.player.ui.theme.AuraPalette
 import com.auramusic.player.ui.theme.DividerSubtle
@@ -107,6 +114,9 @@ fun AuraApp(viewModel: PlayerViewModel) {
     val downloadsState by viewModel.downloadsState.collectAsStateWithLifecycle()
     val downloadUrlInput by viewModel.downloadUrlInput.collectAsStateWithLifecycle()
     val openDownloadsTabSignal by viewModel.openDownloadsTabSignal.collectAsStateWithLifecycle()
+    val appSettings by viewModel.appSettings.collectAsStateWithLifecycle()
+    val allDeviceFolders by viewModel.allDeviceFolders.collectAsStateWithLifecycle()
+    val downloadHistoryCount by viewModel.downloadHistoryCount.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
 
     val audioPermission = remember {
@@ -168,6 +178,83 @@ fun AuraApp(viewModel: PlayerViewModel) {
     var activeDetail by remember { mutableStateOf<CollectionDetail?>(null) }
     var nowPlayingExpanded by remember { mutableStateOf(false) }
     var equalizerScreenOpen by remember { mutableStateOf(false) }
+    var settingsScreenOpen by remember { mutableStateOf(false) }
+    var fullScreenLyricsOpen by remember { mutableStateOf(false) }
+    var youTubeLoginOpen by remember { mutableStateOf(false) }
+
+    var pendingDeleteSongId by remember { mutableStateOf<Long?>(null) }
+    var tagEditorSong by remember { mutableStateOf<Song?>(null) }
+    var coverPickerSong by remember { mutableStateOf<Song?>(null) }
+
+    // Android 13+ notification permission launcher (for background download progress)
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    fun ensureNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    // Android 11+ MediaStore safe delete confirmation launcher
+    val deleteRequestLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val songId = pendingDeleteSongId
+        pendingDeleteSongId = null
+        if (result.resultCode == Activity.RESULT_OK && songId != null) {
+            viewModel.onSongDeletedFromDevice(songId)
+        }
+    }
+
+    fun requestDeleteSong(song: Song) {
+        if (song.id <= 0L || song.contentUri.isBlank()) return
+        val uri = Uri.parse(song.contentUri)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val pendingIntent = MediaStore.createDeleteRequest(context.contentResolver, listOf(uri))
+                pendingDeleteSongId = song.id
+                deleteRequestLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
+            }
+        } else {
+            runCatching {
+                if (context.contentResolver.delete(uri, null, null) > 0) {
+                    viewModel.onSongDeletedFromDevice(song.id)
+                }
+            }
+        }
+    }
+
+    // Cover image picker for Tag Editor
+    val coverPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        val target = coverPickerSong
+        coverPickerSong = null
+        if (uri != null && target != null) {
+            viewModel.saveSongCustomCover(target, uri)
+        }
+    }
+
+    // JSON Backup Export & Import launchers
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) viewModel.exportBackupToUri(uri)
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.importBackupFromUri(uri)
+    }
 
     LaunchedEffect(openDownloadsTabSignal) {
         if (openDownloadsTabSignal > 0L) {
@@ -175,6 +262,8 @@ fun AuraApp(viewModel: PlayerViewModel) {
             activeDetail = null
             nowPlayingExpanded = false
             equalizerScreenOpen = false
+            settingsScreenOpen = false
+            fullScreenLyricsOpen = false
         }
     }
 
@@ -186,8 +275,14 @@ fun AuraApp(viewModel: PlayerViewModel) {
     var showSignalPathSheet by remember { mutableStateOf(false) }
     var showSpeedPitchSheet by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = equalizerScreenOpen || nowPlayingExpanded || activeDetail != null) {
+    BackHandler(
+        enabled = youTubeLoginOpen || fullScreenLyricsOpen || settingsScreenOpen ||
+            equalizerScreenOpen || nowPlayingExpanded || activeDetail != null
+    ) {
         when {
+            youTubeLoginOpen -> youTubeLoginOpen = false
+            fullScreenLyricsOpen -> fullScreenLyricsOpen = false
+            settingsScreenOpen -> settingsScreenOpen = false
             equalizerScreenOpen -> equalizerScreenOpen = false
             nowPlayingExpanded -> nowPlayingExpanded = false
             activeDetail != null -> activeDetail = null
@@ -272,6 +367,7 @@ fun AuraApp(viewModel: PlayerViewModel) {
                                 onSortSelect = viewModel::setSortOption,
                                 onRescan = viewModel::scanLibrary,
                                 onOpenEqualizer = { equalizerScreenOpen = true },
+                                onOpenSettings = { settingsScreenOpen = true },
                                 onOpenDetail = { activeDetail = it },
                                 onPlaySongs = { songs, idx, shuffle ->
                                     viewModel.playSongList(songs, idx, shuffle)
@@ -326,7 +422,15 @@ fun AuraApp(viewModel: PlayerViewModel) {
                                     onToggleCandidate = viewModel::toggleDownloadCandidate,
                                     onSelectAllCandidates = viewModel::setAllDownloadCandidatesSelected,
                                     onClearPreview = viewModel::clearDownloadPreview,
-                                    onStartDownloadPreview = viewModel::startDownloadFromPreview,
+                                    onStartDownloadPreview = {
+                                        ensureNotificationPermissionIfNeeded()
+                                        viewModel.startDownloadFromPreview()
+                                    },
+                                    onDownloadSearchTrack = { track ->
+                                        ensureNotificationPermissionIfNeeded()
+                                        viewModel.downloadSearchTrack(track)
+                                    },
+                                    onOpenYouTubeAccount = { youTubeLoginOpen = true },
                                     onCancelTask = viewModel::cancelDownloadTask,
                                     onCancelAll = viewModel::cancelAllDownloads,
                                     onRetryTask = viewModel::retryDownloadTask,
@@ -451,9 +555,69 @@ fun AuraApp(viewModel: PlayerViewModel) {
                             onOpenSleepTimer = { showSleepTimerSheet = true },
                             onOpenMoreOptions = { optionsSong = current },
                             onFetchLyrics = viewModel::fetchLyricsForCurrentSong,
-                            onSelectLyricsLanguage = viewModel::selectLyricsLanguage
+                            onSelectLyricsLanguage = viewModel::selectLyricsLanguage,
+                            onOpenFullScreenLyrics = { fullScreenLyricsOpen = true }
                         )
                     }
+                }
+
+                // 100% Opaque Full-Screen Lyrics Overlay
+                AnimatedVisibility(
+                    visible = fullScreenLyricsOpen && playback.currentSong != null,
+                    enter = slideInVertically(initialOffsetY = { it }),
+                    exit = slideOutVertically(targetOffsetY = { it })
+                ) {
+                    FullScreenLyricsOverlay(
+                        playback = playback,
+                        onClose = { fullScreenLyricsOpen = false },
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onSeekTo = viewModel::seekTo,
+                        onFetchLyrics = viewModel::fetchLyricsForCurrentSong,
+                        onSelectLanguage = viewModel::selectLyricsLanguage,
+                        onAdjustOffsetMs = viewModel::adjustCurrentLyricsOffset,
+                        onResetOffset = viewModel::resetCurrentLyricsOffset
+                    )
+                }
+
+                // 100% Opaque Full-Screen Settings Overlay
+                AnimatedVisibility(
+                    visible = settingsScreenOpen,
+                    enter = slideInVertically(initialOffsetY = { it }),
+                    exit = slideOutVertically(targetOffsetY = { it })
+                ) {
+                    SettingsScreen(
+                        settings = appSettings,
+                        allFolders = allDeviceFolders,
+                        hasYouTubeSession = downloadsState.hasYouTubeSession,
+                        downloadHistoryCount = downloadHistoryCount,
+                        onClose = { settingsScreenOpen = false },
+                        onToggleVolumeNormalization = viewModel::setVolumeNormalization,
+                        onOpenEqualizer = { equalizerScreenOpen = true },
+                        onSelectDefaultQuality = viewModel::setDefaultMp3Quality,
+                        onToggleAutoLyrics = viewModel::setAutoDownloadLyrics,
+                        onSelectPreferredLyricsLang = viewModel::setPreferredLyricsLanguage,
+                        onOpenYouTubeLogin = { youTubeLoginOpen = true },
+                        onDisconnectYouTube = viewModel::disconnectYouTubeSession,
+                        onClearDownloadHistory = viewModel::clearDownloadHistory,
+                        onToggleExcludedFolder = viewModel::toggleExcludedFolder,
+                        onExportBackup = { exportBackupLauncher.launch("aura_music_backup.json") },
+                        onImportBackup = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) }
+                    )
+                }
+
+                // 100% Opaque Embedded YouTube Login WebView (optional for restricted songs)
+                AnimatedVisibility(
+                    visible = youTubeLoginOpen,
+                    enter = slideInVertically(initialOffsetY = { it }),
+                    exit = slideOutVertically(targetOffsetY = { it })
+                ) {
+                    YouTubeLoginOverlay(
+                        onSessionSaved = {
+                            viewModel.onYouTubeSessionSaved()
+                            youTubeLoginOpen = false
+                        },
+                        onClose = { youTubeLoginOpen = false }
+                    )
                 }
 
                 // 100% Opaque Full-Screen Studio Pro Audio Console
@@ -527,6 +691,10 @@ fun AuraApp(viewModel: PlayerViewModel) {
                     onAddToQueue = { viewModel.addToQueue(song) },
                     onToggleFavorite = { viewModel.toggleFavorite(song.id) },
                     onAddToPlaylist = { playlistPickerSong = song },
+                    onEditTags = { tagEditorSong = song },
+                    onDeleteSong = if (song.id > 0L) {
+                        { requestDeleteSong(song) }
+                    } else null,
                     onRemoveFromCurrentPlaylist = activeDetail?.userPlaylistId?.let { plId ->
                         { viewModel.removeSongFromPlaylist(plId, song.id) }
                     },
@@ -604,6 +772,24 @@ fun AuraApp(viewModel: PlayerViewModel) {
                     pitch = playback.playbackPitch,
                     onApply = viewModel::setPlaybackSpeedAndPitch,
                     onDismiss = { showSpeedPitchSheet = false }
+                )
+            }
+
+            tagEditorSong?.let { song ->
+                val latestSong = library.allSongs.firstOrNull { it.id == song.id } ?: song
+                TagEditorDialog(
+                    song = latestSong,
+                    onPickCoverImage = {
+                        coverPickerSong = latestSong
+                        coverPickerLauncher.launch("image/*")
+                    },
+                    onSave = { title, artist, album, year ->
+                        viewModel.saveSongTagEdits(latestSong, title, artist, album, year)
+                    },
+                    onResetToOriginal = {
+                        viewModel.resetSongTagOverrides(latestSong)
+                    },
+                    onDismiss = { tagEditorSong = null }
                 )
             }
         }

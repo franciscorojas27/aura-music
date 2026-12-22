@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -119,6 +120,7 @@ fun SongsTab(
     onSortSelect: (SortOption) -> Unit,
     onRescan: () -> Unit,
     onOpenEqualizer: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenDetail: (CollectionDetail) -> Unit,
     onPlaySongs: (List<Song>, Int, Boolean) -> Unit,
     onSongMoreClick: (Song) -> Unit
@@ -241,6 +243,14 @@ fun SongsTab(
                                 tint = if (eqEnabled) SpotifyGreen else TextSecondary
                             )
                         }
+                    }
+
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Ajustes",
+                            tint = TextSecondary
+                        )
                     }
 
                     IconButton(onClick = onRescan) {

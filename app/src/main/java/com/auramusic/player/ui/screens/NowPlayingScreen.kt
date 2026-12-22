@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Loop
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NightlightRound
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -131,7 +132,8 @@ fun NowPlayingScreen(
     onOpenSleepTimer: () -> Unit,
     onOpenMoreOptions: () -> Unit,
     onFetchLyrics: () -> Unit,
-    onSelectLyricsLanguage: (String) -> Unit
+    onSelectLyricsLanguage: (String) -> Unit,
+    onOpenFullScreenLyrics: () -> Unit
 ) {
     val song = playback.currentSong ?: return
     val palette = LocalAuraPalette.current
@@ -348,10 +350,12 @@ fun NowPlayingScreen(
                         LyricsPanel(
                             lyrics = playback.lyrics,
                             isFetching = playback.isFetchingLyrics,
-                            positionMs = playback.positionMs,
+                            positionMs = (playback.positionMs + playback.lyricsOffsetMs).coerceAtLeast(0L),
+                            lyricsOffsetMs = playback.lyricsOffsetMs,
                             onSeekTo = onSeekTo,
                             onFetchLyrics = onFetchLyrics,
-                            onSelectLanguage = onSelectLyricsLanguage
+                            onSelectLanguage = onSelectLyricsLanguage,
+                            onExpandFullScreen = onOpenFullScreenLyrics
                         )
                     }
                 }
@@ -648,9 +652,11 @@ private fun LyricsPanel(
     lyrics: TrackLyrics?,
     isFetching: Boolean,
     positionMs: Long,
+    lyricsOffsetMs: Long,
     onSeekTo: (Long) -> Unit,
     onFetchLyrics: () -> Unit,
-    onSelectLanguage: (String) -> Unit
+    onSelectLanguage: (String) -> Unit,
+    onExpandFullScreen: () -> Unit
 ) {
     val listState = rememberLazyListState()
 
@@ -736,35 +742,49 @@ private fun LyricsPanel(
             .clip(RoundedCornerShape(14.dp))
             .background(Color.Black.copy(alpha = 0.22f))
     ) {
-        if (lyrics.languageTracks.size >= 2) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                lyrics.languageTracks.keys.forEach { lang ->
-                    val selected = lyrics.activeLanguage == lang
-                    val label = when (lang) {
-                        "ES" -> "Español"
-                        "EN" -> "English"
-                        else -> lang
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(if (selected) SpotifyGreen else Color.White.copy(alpha = 0.12f))
-                            .clickable { onSelectLanguage(lang) }
-                            .padding(horizontal = 12.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) Color(0xFF0A0A0A) else TextPrimary
-                        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (lyrics.languageTracks.size >= 2) {
+                    lyrics.languageTracks.keys.forEach { lang ->
+                        val selected = lyrics.activeLanguage == lang
+                        val label = when (lang) {
+                            "ES" -> "Español"
+                            "EN" -> "English"
+                            else -> lang
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (selected) SpotifyGreen else Color.White.copy(alpha = 0.12f))
+                                .clickable { onSelectLanguage(lang) }
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) Color(0xFF0A0A0A) else TextPrimary
+                            )
+                        }
                     }
                 }
+            }
+
+            IconButton(
+                onClick = onExpandFullScreen,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.OpenInFull,
+                    contentDescription = "Letras a pantalla completa",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
 
@@ -773,7 +793,7 @@ private fun LyricsPanel(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             itemsIndexed(lyrics.lines) { idx, line ->
@@ -793,7 +813,9 @@ private fun LyricsPanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = lyrics.isSynced) { onSeekTo(line.timeMs) }
+                        .clickable(enabled = lyrics.isSynced) {
+                            onSeekTo((line.timeMs - lyricsOffsetMs).coerceAtLeast(0L))
+                        }
                         .padding(vertical = 2.dp)
                 )
             }

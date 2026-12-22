@@ -9,7 +9,8 @@ data class AudioArtworkRequest(
     val songId: Long,
     val contentUri: String,
     val albumArtUri: String,
-    val albumId: Long
+    val albumId: Long,
+    val customCoverPath: String? = null
 )
 
 data class AudioTechInfo(
@@ -53,14 +54,16 @@ data class Song(
     val sizeBytes: Long,
     val dateAddedSec: Long,
     val year: Int,
-    val trackNumber: Int
+    val trackNumber: Int,
+    val customCoverPath: String? = null
 ) {
     val artworkRequest: AudioArtworkRequest
         get() = AudioArtworkRequest(
             songId = id,
             contentUri = contentUri,
             albumArtUri = albumArtUri,
-            albumId = albumId
+            albumId = albumId,
+            customCoverPath = customCoverPath
         )
 
     val audioBadge: String
@@ -168,6 +171,37 @@ data class PersistedEqSettings(
 )
 
 @Serializable
+data class SongMetadataOverride(
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val year: Int? = null,
+    val customCoverPath: String? = null
+)
+
+@Serializable
+data class PersistedDownloadRecord(
+    val videoId: String,
+    val title: String,
+    val artist: String,
+    val thumbnailUrl: String = "",
+    val qualityName: String = "HIGH_320",
+    val savedSongId: Long? = null,
+    val savedRelativeFolder: String? = null,
+    val lyricsBadge: String? = null,
+    val downloadedAtMs: Long = 0L
+)
+
+@Serializable
+data class AppSettings(
+    val defaultMp3QualityName: String = "HIGH_320",
+    val autoDownloadLyrics: Boolean = true,
+    val preferredLyricsLanguage: String = "ES",
+    val volumeNormalizationEnabled: Boolean = false,
+    val excludedFolderPaths: Set<String> = emptySet()
+)
+
+@Serializable
 data class PersistedUserData(
     val favoriteSongIds: Set<Long> = emptySet(),
     val playCounts: Map<Long, Int> = emptyMap(),
@@ -179,7 +213,11 @@ data class PersistedUserData(
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = 0,
     val sortOptionName: String = SortOption.DATE_ADDED.name,
-    val eqSettings: PersistedEqSettings = PersistedEqSettings()
+    val eqSettings: PersistedEqSettings = PersistedEqSettings(),
+    val appSettings: AppSettings = AppSettings(),
+    val downloadHistory: List<PersistedDownloadRecord> = emptyList(),
+    val lyricsOffsetsMs: Map<Long, Long> = emptyMap(),
+    val songMetadataOverrides: Map<Long, SongMetadataOverride> = emptyMap()
 )
 
 enum class SortOption(val label: String) {
