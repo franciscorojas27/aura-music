@@ -1,0 +1,609 @@
+package com.auramusic.player.ui
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.auramusic.player.data.model.Song
+import com.auramusic.player.ui.components.MiniPlayerBar
+import com.auramusic.player.ui.components.SongOptionsBottomSheet
+import com.auramusic.player.ui.screens.AlbumsTab
+import com.auramusic.player.ui.screens.ArtistsTab
+import com.auramusic.player.ui.screens.CollectionDetail
+import com.auramusic.player.ui.screens.CollectionDetailScreen
+import com.auramusic.player.ui.screens.CreatePlaylistDialog
+import com.auramusic.player.ui.screens.DownloadsTab
+import com.auramusic.player.ui.screens.EmptyLibraryScreen
+import com.auramusic.player.ui.screens.LibraryCollectionsTab
+import com.auramusic.player.ui.screens.NowPlayingScreen
+import com.auramusic.player.ui.screens.PermissionOnboardingScreen
+import com.auramusic.player.ui.screens.PlaylistPickerDialog
+import com.auramusic.player.ui.screens.QueueBottomSheet
+import com.auramusic.player.ui.screens.SignalPathBottomSheet
+import com.auramusic.player.ui.screens.SleepTimerBottomSheet
+import com.auramusic.player.ui.screens.SongsTab
+import com.auramusic.player.ui.screens.SpeedAndPitchBottomSheet
+import com.auramusic.player.ui.screens.StudioEqualizerScreen
+import com.auramusic.player.ui.theme.AuraMusicTheme
+import com.auramusic.player.ui.theme.AuraPalette
+import com.auramusic.player.ui.theme.DividerSubtle
+import com.auramusic.player.ui.theme.ObsidianBase
+import com.auramusic.player.ui.theme.SpotifyGreen
+import com.auramusic.player.ui.theme.TextMuted
+import com.auramusic.player.ui.theme.TextPrimary
+import com.auramusic.player.ui.viewmodel.PlayerViewModel
+import kotlinx.coroutines.delay
+
+private enum class MainTab(val label: String, val icon: ImageVector) {
+    SONGS("Música", Icons.Rounded.MusicNote),
+    ALBUMS("Álbumes", Icons.Rounded.Album),
+    ARTISTS("Artistas", Icons.Rounded.Person),
+    DOWNLOADS("Descargas", Icons.Rounded.Download),
+    LIBRARY("Biblioteca", Icons.Rounded.LibraryMusic)
+}
+
+@Composable
+fun AuraApp(viewModel: PlayerViewModel) {
+    val context = LocalContext.current
+    val library by viewModel.libraryState.collectAsStateWithLifecycle()
+    val playback by viewModel.playbackState.collectAsStateWithLifecycle()
+    val eqState by viewModel.equalizerState.collectAsStateWithLifecycle()
+    val outputDevice by viewModel.outputDevice.collectAsStateWithLifecycle()
+    val spectrumBars by viewModel.spectrumBars.collectAsStateWithLifecycle()
+    val rtaRunning by viewModel.rtaRunning.collectAsStateWithLifecycle()
+    val downloadsState by viewModel.downloadsState.collectAsStateWithLifecycle()
+    val downloadUrlInput by viewModel.downloadUrlInput.collectAsStateWithLifecycle()
+    val openDownloadsTabSignal by viewModel.openDownloadsTabSignal.collectAsStateWithLifecycle()
+    val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
+
+    val audioPermission = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+    }
+
+    var hasPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var permanentlyDenied by remember { mutableStateOf(false) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasPermission = granted
+        if (granted) {
+            viewModel.scanLibrary()
+        } else {
+            permanentlyDenied = true
+        }
+    }
+
+    LaunchedEffect(hasPermission) {
+        if (hasPermission && !library.hasLoadedOnce) {
+            viewModel.scanLibrary()
+        }
+    }
+
+    LaunchedEffect(toastMessage) {
+        if (toastMessage != null) {
+            delay(2200L)
+            viewModel.clearToast()
+        }
+    }
+
+    val animatedSecondary by animateColorAsState(
+        targetValue = playback.palette.secondaryGlow,
+        animationSpec = tween(550),
+        label = "palette_secondary"
+    )
+    val animatedBackdrop by animateColorAsState(
+        targetValue = playback.palette.deepBackdrop,
+        animationSpec = tween(550),
+        label = "palette_backdrop"
+    )
+    val dynamicPalette = AuraPalette(
+        primaryAccent = playback.palette.primaryAccent,
+        secondaryGlow = animatedSecondary,
+        deepBackdrop = animatedBackdrop
+    )
+
+    var selectedTab by remember { mutableStateOf(MainTab.SONGS) }
+    var activeDetail by remember { mutableStateOf<CollectionDetail?>(null) }
+    var nowPlayingExpanded by remember { mutableStateOf(false) }
+    var equalizerScreenOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(openDownloadsTabSignal) {
+        if (openDownloadsTabSignal > 0L) {
+            selectedTab = MainTab.DOWNLOADS
+            activeDetail = null
+            nowPlayingExpanded = false
+            equalizerScreenOpen = false
+        }
+    }
+
+    var optionsSong by remember { mutableStateOf<Song?>(null) }
+    var playlistPickerSong by remember { mutableStateOf<Song?>(null) }
+    var showCreatePlaylist by remember { mutableStateOf(false) }
+    var showQueueSheet by remember { mutableStateOf(false) }
+    var showSleepTimerSheet by remember { mutableStateOf(false) }
+    var showSignalPathSheet by remember { mutableStateOf(false) }
+    var showSpeedPitchSheet by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = equalizerScreenOpen || nowPlayingExpanded || activeDetail != null) {
+        when {
+            equalizerScreenOpen -> equalizerScreenOpen = false
+            nowPlayingExpanded -> nowPlayingExpanded = false
+            activeDetail != null -> activeDetail = null
+        }
+    }
+
+    AuraMusicTheme(auraPalette = dynamicPalette) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ObsidianBase)
+        ) {
+            if (!hasPermission) {
+                PermissionOnboardingScreen(
+                    permanentlyDenied = permanentlyDenied,
+                    onRequestPermission = { permissionLauncher.launch(audioPermission) },
+                    onOpenSettings = {
+                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.fromParts("package", context.packageName, null)
+                        }
+                        context.startActivity(intent)
+                    }
+                )
+            } else {
+                val hasMiniPlayer = playback.currentSong != null
+                val listBottomPadding = if (hasMiniPlayer) 156 else 92
+
+                // Main Content Area
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                ) {
+                    if (activeDetail != null) {
+                        val detail = activeDetail!!
+                        val refreshedDetail = remember(detail, library.playlists, library.allSongs) {
+                            if (detail.userPlaylistId != null) {
+                                val pl = library.playlists.firstOrNull { it.id == detail.userPlaylistId }
+                                if (pl != null) {
+                                    val byId = library.allSongs.associateBy { it.id }
+                                    val songs = pl.songIds.mapNotNull { byId[it] }
+                                    detail.copy(
+                                        title = pl.name,
+                                        subtitle = "${songs.size} canciones",
+                                        songs = songs,
+                                        artwork = songs.firstOrNull()?.artworkRequest
+                                    )
+                                } else detail
+                            } else detail
+                        }
+                        CollectionDetailScreen(
+                            detail = refreshedDetail,
+                            currentSongId = playback.currentSong?.id,
+                            isPlaying = playback.isPlaying,
+                            favoriteIds = library.favoriteIds,
+                            bottomPaddingDp = listBottomPadding,
+                            onBack = { activeDetail = null },
+                            onPlaySongs = { songs, idx, shuffle ->
+                                viewModel.playSongList(songs, idx, shuffle)
+                            },
+                            onSongMoreClick = { optionsSong = it },
+                            onRenamePlaylist = { plId, newName ->
+                                viewModel.renamePlaylist(plId, newName)
+                            }
+                        )
+                    } else if (library.allSongs.isEmpty() && selectedTab != MainTab.DOWNLOADS) {
+                        EmptyLibraryScreen(
+                            isScanning = library.isScanning,
+                            onRescan = { viewModel.scanLibrary() },
+                            onOpenDownloads = { selectedTab = MainTab.DOWNLOADS }
+                        )
+                    } else {
+                        when (selectedTab) {
+                            MainTab.SONGS -> SongsTab(
+                                library = library,
+                                currentSongId = playback.currentSong?.id,
+                                isPlaying = playback.isPlaying,
+                                eqEnabled = eqState.enabled,
+                                bottomPaddingDp = listBottomPadding,
+                                onSearchChange = viewModel::setSearchQuery,
+                                onFilterSelect = viewModel::setLibraryFilter,
+                                onSortSelect = viewModel::setSortOption,
+                                onRescan = viewModel::scanLibrary,
+                                onOpenEqualizer = { equalizerScreenOpen = true },
+                                onOpenDetail = { activeDetail = it },
+                                onPlaySongs = { songs, idx, shuffle ->
+                                    viewModel.playSongList(songs, idx, shuffle)
+                                },
+                                onSongMoreClick = { optionsSong = it }
+                            )
+
+                            MainTab.ALBUMS -> AlbumsTab(
+                                albums = library.albums,
+                                bottomPaddingDp = listBottomPadding,
+                                onAlbumClick = { album ->
+                                    activeDetail = CollectionDetail(
+                                        title = album.title,
+                                        subtitle = buildString {
+                                            append(album.artist)
+                                            if (album.year > 0) append(" • ${album.year}")
+                                        },
+                                        songs = album.songs,
+                                        artwork = album.representativeArtwork,
+                                        seed = album.id,
+                                        showTrackNumbers = true
+                                    )
+                                }
+                            )
+
+                            MainTab.ARTISTS -> ArtistsTab(
+                                artists = library.artists,
+                                bottomPaddingDp = listBottomPadding,
+                                onArtistClick = { artist ->
+                                    activeDetail = CollectionDetail(
+                                        title = artist.name,
+                                        subtitle = "${artist.songs.size} canciones • ${artist.albumCount} álbumes",
+                                        songs = artist.songs,
+                                        artwork = artist.representativeArtwork,
+                                        seed = artist.name.hashCode().toLong()
+                                    )
+                                }
+                            )
+
+                            MainTab.DOWNLOADS -> {
+                                LaunchedEffect(Unit) {
+                                    viewModel.warmUpDownloadEngine()
+                                }
+                                DownloadsTab(
+                                    state = downloadsState,
+                                    urlInput = downloadUrlInput,
+                                    bottomPaddingDp = listBottomPadding,
+                                    onUrlChange = viewModel::setDownloadUrlInput,
+                                    onAnalyze = viewModel::analyzeYouTubeUrl,
+                                    onSelectQuality = viewModel::setDownloadQuality,
+                                    onToggleCreatePlaylist = viewModel::setCreatePlaylistForBatch,
+                                    onToggleCandidate = viewModel::toggleDownloadCandidate,
+                                    onSelectAllCandidates = viewModel::setAllDownloadCandidatesSelected,
+                                    onClearPreview = viewModel::clearDownloadPreview,
+                                    onStartDownloadPreview = viewModel::startDownloadFromPreview,
+                                    onCancelTask = viewModel::cancelDownloadTask,
+                                    onCancelAll = viewModel::cancelAllDownloads,
+                                    onRetryTask = viewModel::retryDownloadTask,
+                                    onClearFinished = viewModel::clearFinishedDownloads,
+                                    onPlayDownloadedSong = viewModel::playDownloadedSong,
+                                    onUpdateEngine = viewModel::updateDownloadEngine
+                                )
+                            }
+
+                            MainTab.LIBRARY -> LibraryCollectionsTab(
+                                library = library,
+                                bottomPaddingDp = listBottomPadding,
+                                onOpenDetail = { activeDetail = it },
+                                onCreatePlaylistClick = { showCreatePlaylist = true },
+                                onDeletePlaylist = viewModel::deletePlaylist
+                            )
+                        }
+                    }
+                }
+
+                // 100% Opaque Bottom Dock
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(ObsidianBase)
+                        .navigationBarsPadding()
+                ) {
+                    playback.currentSong?.let { current ->
+                        val progress = if (playback.durationMs > 0L) {
+                            playback.positionMs.toFloat() / playback.durationMs.toFloat()
+                        } else 0f
+
+                        MiniPlayerBar(
+                            song = current,
+                            isPlaying = playback.isPlaying,
+                            progress = progress,
+                            onExpand = { nowPlayingExpanded = true },
+                            onTogglePlayPause = viewModel::togglePlayPause,
+                            onNext = viewModel::skipToNext,
+                            onPrevious = viewModel::skipToPrevious
+                        )
+                    }
+
+                    HorizontalDivider(color = DividerSubtle)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceAround,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MainTab.entries.forEach { tab ->
+                            val selected = selectedTab == tab && activeDetail == null
+                            Column(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        selectedTab = tab
+                                        activeDetail = null
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Box {
+                                    Icon(
+                                        imageVector = tab.icon,
+                                        contentDescription = tab.label,
+                                        tint = if (selected) TextPrimary else TextMuted,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    if (tab == MainTab.DOWNLOADS && downloadsState.activeCount > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(SpotifyGreen)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = tab.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) TextPrimary else TextMuted,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 100% Opaque Full-Screen Now Playing Overlay
+                AnimatedVisibility(
+                    visible = nowPlayingExpanded && playback.currentSong != null,
+                    enter = slideInVertically(initialOffsetY = { it }),
+                    exit = slideOutVertically(targetOffsetY = { it })
+                ) {
+                    val current = playback.currentSong
+                    if (current != null) {
+                        NowPlayingScreen(
+                            playback = playback,
+                            outputDevice = outputDevice,
+                            isFavorite = current.id in library.favoriteIds,
+                            eqEnabled = eqState.enabled,
+                            eqPresetLabel = eqState.activePresetDisplayName(),
+                            onCollapse = { nowPlayingExpanded = false },
+                            onTogglePlayPause = viewModel::togglePlayPause,
+                            onSkipNext = viewModel::skipToNext,
+                            onSkipPrevious = viewModel::skipToPrevious,
+                            onSeekTo = viewModel::seekTo,
+                            onToggleShuffle = viewModel::toggleShuffle,
+                            onCycleRepeat = viewModel::cycleRepeatMode,
+                            onToggleFavorite = { viewModel.toggleFavorite(current.id) },
+                            onToggleAbLoop = viewModel::toggleAbLoop,
+                            onOpenSpeedPitch = { showSpeedPitchSheet = true },
+                            onOpenSignalPath = { showSignalPathSheet = true },
+                            onOpenQueue = { showQueueSheet = true },
+                            onOpenEqualizer = { equalizerScreenOpen = true },
+                            onOpenSleepTimer = { showSleepTimerSheet = true },
+                            onOpenMoreOptions = { optionsSong = current }
+                        )
+                    }
+                }
+
+                // 100% Opaque Full-Screen Studio Pro Audio Console
+                AnimatedVisibility(
+                    visible = equalizerScreenOpen,
+                    enter = slideInVertically(initialOffsetY = { it }),
+                    exit = slideOutVertically(targetOffsetY = { it })
+                ) {
+                    StudioEqualizerScreen(
+                        eqState = eqState,
+                        outputDevice = outputDevice,
+                        spectrumBars = spectrumBars,
+                        rtaRunning = rtaRunning,
+                        onClose = { equalizerScreenOpen = false },
+                        onToggleEnabled = viewModel::setEqualizerEnabled,
+                        onSwitchAbSlot = viewModel::switchEqAbSlot,
+                        onCopyAbSlot = viewModel::copyEqAbSlot,
+                        onBandChanged = viewModel::setBandGainDb,
+                        onPreampChanged = viewModel::setPreampDb,
+                        onLimiterChanged = viewModel::setLimiterEnabled,
+                        onCompressorChanged = viewModel::setCompressorMode,
+                        onBassShelfChanged = viewModel::setBassShelfDb,
+                        onTrebleShelfChanged = viewModel::setTrebleShelfDb,
+                        onStereoWidthChanged = viewModel::setStereoWidth,
+                        onBalanceChanged = viewModel::setBalanceLr,
+                        onMonoChanged = viewModel::setMonoEnabled,
+                        onCrossfadeChanged = viewModel::setCrossfadeSeconds,
+                        onSkipSilenceChanged = viewModel::setSkipSilence,
+                        onSelectStudioPreset = viewModel::applyStudioPreset,
+                        onSelectCustomPreset = viewModel::applyCustomPreset,
+                        onSaveCustomPreset = viewModel::saveCustomPreset,
+                        onDeleteCustomPreset = viewModel::deleteCustomPreset,
+                        onResetFlat = viewModel::resetEqFlat,
+                        onStartRta = { viewModel.startRta() },
+                        onStopRta = viewModel::stopRta
+                    )
+                }
+            }
+
+            // Subtle Opaque Toast Pill
+            AnimatedVisibility(
+                visible = toastMessage != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White)
+                        .padding(horizontal = 18.dp, vertical = 9.dp)
+                ) {
+                    Text(
+                        text = toastMessage.orEmpty(),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color(0xFF121212)
+                    )
+                }
+            }
+
+            // Modals & Bottom Sheets
+            optionsSong?.let { song ->
+                SongOptionsBottomSheet(
+                    song = song,
+                    isFavorite = song.id in library.favoriteIds,
+                    onDismiss = { optionsSong = null },
+                    onPlayNext = { viewModel.playNext(song) },
+                    onAddToQueue = { viewModel.addToQueue(song) },
+                    onToggleFavorite = { viewModel.toggleFavorite(song.id) },
+                    onAddToPlaylist = { playlistPickerSong = song },
+                    onRemoveFromCurrentPlaylist = activeDetail?.userPlaylistId?.let { plId ->
+                        { viewModel.removeSongFromPlaylist(plId, song.id) }
+                    },
+                    onShare = {
+                        runCatching {
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = song.mimeType.ifEmpty { "audio/*" }
+                                putExtra(Intent.EXTRA_STREAM, Uri.parse(song.contentUri))
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(shareIntent, "Compartir canción"))
+                        }
+                    }
+                )
+            }
+
+            playlistPickerSong?.let { song ->
+                PlaylistPickerDialog(
+                    song = song,
+                    playlists = library.playlists,
+                    onSelectPlaylist = { plId -> viewModel.addSongToPlaylist(plId, song) },
+                    onCreateNewWithSong = { name -> viewModel.createPlaylist(name, initialSongId = song.id) },
+                    onDismiss = { playlistPickerSong = null }
+                )
+            }
+
+            if (showCreatePlaylist) {
+                CreatePlaylistDialog(
+                    onCreate = { name -> viewModel.createPlaylist(name) },
+                    onDismiss = { showCreatePlaylist = false }
+                )
+            }
+
+            if (showQueueSheet) {
+                QueueBottomSheet(
+                    queue = playback.queue,
+                    currentIndex = playback.currentIndex,
+                    isPlaying = playback.isPlaying,
+                    onJumpToIndex = viewModel::jumpToQueueIndex,
+                    onMoveItem = viewModel::moveQueueItem,
+                    onRemoveIndex = viewModel::removeFromQueue,
+                    onClearQueue = viewModel::clearQueueExceptCurrent,
+                    onDismiss = { showQueueSheet = false }
+                )
+            }
+
+            if (showSleepTimerSheet) {
+                SleepTimerBottomSheet(
+                    timerState = playback.sleepTimer,
+                    onSelectMinutes = viewModel::setSleepTimerMinutes,
+                    onSelectEndOfTrack = viewModel::setSleepTimerEndOfTrack,
+                    onCancel = viewModel::cancelSleepTimer,
+                    onDismiss = { showSleepTimerSheet = false }
+                )
+            }
+
+            if (showSignalPathSheet) {
+                playback.currentSong?.let { current ->
+                    SignalPathBottomSheet(
+                        song = current,
+                        techInfo = playback.techInfo,
+                        eqState = eqState,
+                        outputDevice = outputDevice,
+                        playbackSpeed = playback.playbackSpeed,
+                        playbackPitch = playback.playbackPitch,
+                        onOpenEqualizer = { equalizerScreenOpen = true },
+                        onDismiss = { showSignalPathSheet = false }
+                    )
+                }
+            }
+
+            if (showSpeedPitchSheet) {
+                SpeedAndPitchBottomSheet(
+                    speed = playback.playbackSpeed,
+                    pitch = playback.playbackPitch,
+                    onApply = viewModel::setPlaybackSpeedAndPitch,
+                    onDismiss = { showSpeedPitchSheet = false }
+                )
+            }
+        }
+    }
+}
