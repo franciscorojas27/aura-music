@@ -856,11 +856,12 @@ class YouTubeDownloadManager(private val context: Context) {
                 task
             }
 
+            val isOfficialCatalogTrack = !task.albumName.isNullOrBlank()
             val primaryRequest = buildDownloadRequest(
                 task = activeTask,
                 outputTemplate = outputTemplate,
                 cookieFile = cookieFile,
-                includeSquareCrop = true,
+                embedYoutubeThumbnail = !isOfficialCatalogTrack,
                 fallbackPlayerClients = false,
                 fetchSubtitles = settings.autoDownloadLyrics
             )
@@ -875,9 +876,7 @@ class YouTubeDownloadManager(private val context: Context) {
                 val shouldRetryFallback = msg.contains("sign in") ||
                     msg.contains("not a bot") ||
                     msg.contains("403") ||
-                    msg.contains("age") ||
-                    msg.contains("crop") ||
-                    msg.contains("postprocessing")
+                    msg.contains("age")
 
                 if (!shouldRetryFallback) throw firstErr
 
@@ -894,7 +893,7 @@ class YouTubeDownloadManager(private val context: Context) {
                     task = activeTask,
                     outputTemplate = outputTemplate,
                     cookieFile = cookieFile,
-                    includeSquareCrop = false,
+                    embedYoutubeThumbnail = !isOfficialCatalogTrack,
                     fallbackPlayerClients = true,
                     fetchSubtitles = settings.autoDownloadLyrics
                 )
@@ -925,7 +924,6 @@ class YouTubeDownloadManager(private val context: Context) {
                 )
             }
 
-            val isOfficialCatalogTrack = !task.albumName.isNullOrBlank()
             val finalMp3File = enrichMp3WithCleanCatalogTags(rawMp3File, stagingDir, activeTask)
             val savedMeta = saveMp3ToMediaStore(finalMp3File.first, finalMp3File.second)
 
@@ -1042,7 +1040,7 @@ class YouTubeDownloadManager(private val context: Context) {
         task: DownloadTask,
         outputTemplate: String,
         cookieFile: File?,
-        includeSquareCrop: Boolean,
+        embedYoutubeThumbnail: Boolean,
         fallbackPlayerClients: Boolean,
         fetchSubtitles: Boolean
     ): YoutubeDLRequest {
@@ -1064,10 +1062,9 @@ class YouTubeDownloadManager(private val context: Context) {
             addOption("-x")
             addOption("--audio-format", "mp3")
             addOption("--audio-quality", task.quality.ffmpegBitrate)
-            addOption("--embed-thumbnail")
-            addOption("--convert-thumbnails", "jpg")
-            if (includeSquareCrop) {
-                addOption("--ppa", "ThumbnailsConvertor+ffmpeg_o:-vf crop=min(iw\\,ih):min(iw\\,ih)")
+            if (embedYoutubeThumbnail) {
+                addOption("--embed-thumbnail")
+                addOption("--convert-thumbnails", "jpg")
             }
             addOption("--add-metadata")
             if (fetchSubtitles) {
