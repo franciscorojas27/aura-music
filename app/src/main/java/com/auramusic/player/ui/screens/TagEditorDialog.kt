@@ -71,7 +71,16 @@ fun TagEditorDialog(
         containerColor = ObsidianSurface,
         titleContentColor = TextPrimary,
         title = {
-            Text("Editar información", style = MaterialTheme.typography.titleLarge)
+            Column {
+                Text("Editar información", style = MaterialTheme.typography.titleLarge)
+                if (song.isMp3) {
+                    Text(
+                        text = "Actualiza la app y las etiquetas ID3 reales del archivo MP3",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SpotifyGreen
+                    )
+                }
+            }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

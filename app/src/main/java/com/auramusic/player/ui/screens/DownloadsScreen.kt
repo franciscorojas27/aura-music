@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,18 +23,25 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.BookmarkAdded
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,6 +66,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.auramusic.player.data.model.SyncedYouTubePlaylist
+import com.auramusic.player.download.CatalogAlbumItem
+import com.auramusic.player.download.CatalogArtistItem
+import com.auramusic.player.download.DownloadSearchMode
 import com.auramusic.player.download.DownloadStatus
 import com.auramusic.player.download.DownloadTask
 import com.auramusic.player.download.DownloadsUiState
@@ -81,15 +93,24 @@ private val ErrorTint = Color(0xFFFF8A80)
 fun DownloadsTab(
     state: DownloadsUiState,
     urlInput: String,
+    syncedPlaylists: List<SyncedYouTubePlaylist>,
     bottomPaddingDp: Int,
     onUrlChange: (String) -> Unit,
+    onSelectSearchMode: (DownloadSearchMode) -> Unit,
     onAnalyze: (String, Boolean?) -> Unit,
+    onOpenCatalogAlbum: (CatalogAlbumItem) -> Unit,
+    onOpenCatalogArtist: (CatalogArtistItem) -> Unit,
+    onCloseArtistProfile: () -> Unit,
+    onDownloadBatchTracks: (List<YouTubeTrackCandidate>, String?) -> Unit,
     onSelectQuality: (Mp3Quality) -> Unit,
     onToggleCreatePlaylist: (Boolean) -> Unit,
     onToggleCandidate: (String) -> Unit,
     onSelectAllCandidates: (Boolean) -> Unit,
     onClearPreview: () -> Unit,
     onStartDownloadPreview: () -> Unit,
+    onSavePreviewForSync: () -> Unit,
+    onSyncSavedPlaylist: (SyncedYouTubePlaylist) -> Unit,
+    onRemoveSyncedPlaylist: (String) -> Unit,
     onDownloadSearchTrack: (YouTubeTrackCandidate) -> Unit,
     onOpenYouTubeAccount: () -> Unit,
     onCancelTask: (String) -> Unit,
@@ -129,7 +150,7 @@ fun DownloadsTab(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "Busca canciones o pega enlaces de YouTube",
+                        text = "Canciones de estudio, álbumes completos, artistas o links",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -223,7 +244,11 @@ fun DownloadsTab(
                     Box(modifier = Modifier.weight(1f)) {
                         if (urlInput.isEmpty()) {
                             Text(
-                                text = "Busca canción o pega link de YouTube...",
+                                text = when (state.searchMode) {
+                                    DownloadSearchMode.SONGS -> "Canción, artista o pega enlace..."
+                                    DownloadSearchMode.ALBUMS -> "Nombre del álbum o artista..."
+                                    DownloadSearchMode.ARTISTS -> "Nombre del artista..."
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = TextMuted,
                                 maxLines = 1,
@@ -287,6 +312,48 @@ fun DownloadsTab(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = TextPrimary
                             )
+                        }
+                    }
+                }
+
+                // Search Mode Selector (Canciones de estudio / Álbumes completos / Artistas)
+                val looksLikeUrlForMode = urlInput.contains("youtu", ignoreCase = true) ||
+                    urlInput.contains("http", ignoreCase = true)
+                if (!looksLikeUrlForMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DownloadSearchMode.entries.forEach { mode ->
+                            val selected = state.searchMode == mode
+                            val modeIcon = when (mode) {
+                                DownloadSearchMode.SONGS -> Icons.Rounded.MusicNote
+                                DownloadSearchMode.ALBUMS -> Icons.Rounded.Album
+                                DownloadSearchMode.ARTISTS -> Icons.Rounded.Person
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (selected) Color.White else ObsidianElevated)
+                                    .clickable { onSelectSearchMode(mode) }
+                                    .padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = modeIcon,
+                                    contentDescription = null,
+                                    tint = if (selected) Color(0xFF121212) else TextSecondary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) Color(0xFF121212) else TextPrimary
+                                )
+                            }
                         }
                     }
                 }
@@ -364,7 +431,12 @@ fun DownloadsTab(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (looksLikeLink) "Analizar enlace" else "Buscar en YouTube",
+                                text = when {
+                                    looksLikeLink -> "Analizar enlace"
+                                    state.searchMode == DownloadSearchMode.ALBUMS -> "Buscar álbumes"
+                                    state.searchMode == DownloadSearchMode.ARTISTS -> "Buscar artistas"
+                                    else -> "Buscar canciones (audio limpio)"
+                                },
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (canAnalyze) Color(0xFF0A0A0A) else TextMuted
                             )
@@ -407,8 +479,297 @@ fun DownloadsTab(
             }
         }
 
-        // Search Results Section
-        if (state.searchResults.isNotEmpty()) {
+        // Artist Discography & Top Songs View
+        val artistProfile = state.selectedArtistProfile
+        if (artistProfile != null && state.preview == null) {
+            item(key = "artist_profile_header") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(ObsidianSurface)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = onCloseArtistProfile,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Volver a artistas",
+                                tint = TextPrimary
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        YouTubeThumbnail(
+                            url = artistProfile.artist.artworkUrl,
+                            sizeDp = 52,
+                            modifier = Modifier.clip(CircleShape)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = artistProfile.artist.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${artistProfile.artist.genre} • ${artistProfile.albums.size} álbumes • ${artistProfile.topSongs.size} top pistas",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (artistProfile.albums.isNotEmpty()) {
+                        Text(
+                            text = "Álbumes oficiales (toca para descargar completo)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = SpotifyGreen
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(artistProfile.albums, key = { "art_alb_${it.collectionId}" }) { alb ->
+                                Column(
+                                    modifier = Modifier
+                                        .width(116.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(ObsidianElevated)
+                                        .clickable { onOpenCatalogAlbum(alb) }
+                                        .padding(8.dp)
+                                ) {
+                                    YouTubeThumbnail(
+                                        url = alb.artworkUrl,
+                                        sizeDp = 100,
+                                        modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = alb.title,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            if (alb.year > 0) append("${alb.year} • ")
+                                            append("${alb.trackCount} pistas")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (artistProfile.topSongs.isNotEmpty()) {
+                        val notDownloadedTop = artistProfile.topSongs.filter { !it.alreadyDownloaded }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Canciones populares",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = SpotifyGreen
+                            )
+                            if (notDownloadedTop.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(SpotifyGreen)
+                                        .clickable {
+                                            onDownloadBatchTracks(
+                                                notDownloadedTop.take(15),
+                                                artistProfile.artist.name
+                                            )
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = "Descargar Top (${minOf(15, notDownloadedTop.size)})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF0A0A0A)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            items(
+                items = artistProfile.topSongs,
+                key = { "artist_top_${it.id}" }
+            ) { track ->
+                SearchResultRow(
+                    candidate = track,
+                    onDownload = { onDownloadSearchTrack(track) }
+                )
+            }
+        }
+
+        // Official Album Search Results
+        if (state.albumResults.isNotEmpty() && state.preview == null && artistProfile == null) {
+            item(key = "album_results_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Álbumes (${state.albumResults.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Cerrar",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onClearPreview)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            items(
+                items = state.albumResults,
+                key = { "alb_${it.collectionId}" }
+            ) { album ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ObsidianSurface)
+                        .clickable { onOpenCatalogAlbum(album) }
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    YouTubeThumbnail(
+                        url = album.artworkUrl,
+                        sizeDp = 58,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = album.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = buildString {
+                                append(album.artist)
+                                if (album.year > 0) append(" • ${album.year}")
+                                append(" • ${album.trackCount} canciones")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(SpotifyGreen)
+                            .clickable { onOpenCatalogAlbum(album) }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = "Ver álbum",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF0A0A0A)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Official Artist Search Results
+        if (state.artistResults.isNotEmpty() && state.preview == null && artistProfile == null) {
+            item(key = "artist_results_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Artistas (${state.artistResults.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Cerrar",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onClearPreview)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            items(
+                items = state.artistResults,
+                key = { "art_${it.artistId}" }
+            ) { artist ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ObsidianSurface)
+                        .clickable { onOpenCatalogArtist(artist) }
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    YouTubeThumbnail(
+                        url = artist.artworkUrl,
+                        sizeDp = 52,
+                        modifier = Modifier.clip(CircleShape)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = artist.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${artist.genre} • Ver top canciones y álbumes",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        // Search Results Section (Songs)
+        if (state.searchResults.isNotEmpty() && state.preview == null && artistProfile == null) {
             item(key = "search_results_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -557,19 +918,31 @@ fun DownloadsTab(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(ObsidianElevated),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                                    contentDescription = null,
-                                    tint = SpotifyGreen,
-                                    modifier = Modifier.size(24.dp)
+                            if (preview.isOfficialAlbum && !preview.albumArtworkUrl.isNullOrBlank()) {
+                                YouTubeThumbnail(
+                                    url = preview.albumArtworkUrl,
+                                    sizeDp = 56,
+                                    modifier = Modifier.clip(RoundedCornerShape(10.dp))
                                 )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(ObsidianElevated),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (preview.isOfficialAlbum) {
+                                            Icons.Rounded.Album
+                                        } else {
+                                            Icons.AutoMirrored.Rounded.PlaylistPlay
+                                        },
+                                        contentDescription = null,
+                                        tint = SpotifyGreen,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -581,7 +954,14 @@ fun DownloadsTab(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "$selectedCount de ${preview.tracks.size} canciones seleccionadas",
+                                    text = buildString {
+                                        if (!preview.albumArtist.isNullOrBlank()) {
+                                            append(preview.albumArtist)
+                                            if (preview.albumYear > 0) append(" (${preview.albumYear})")
+                                            append(" • ")
+                                        }
+                                        append("$selectedCount de ${preview.tracks.size} seleccionadas")
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
@@ -642,6 +1022,46 @@ fun DownloadsTab(
                             )
                         }
 
+                        // Save YouTube playlist for future 1-tap new-songs sync (only for actual YouTube playlists)
+                        if (!preview.isOfficialAlbum) {
+                            val alreadySavedForSync = syncedPlaylists.any {
+                                it.sourceUrl.equals(preview.sourceUrl, ignoreCase = true)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(ObsidianElevated)
+                                    .clickable(enabled = !alreadySavedForSync, onClick = onSavePreviewForSync)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (alreadySavedForSync) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
+                                    contentDescription = null,
+                                    tint = SpotifyGreen,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (alreadySavedForSync) {
+                                            "Playlist guardada para sincronización"
+                                        } else {
+                                            "Guardar playlist para sincronizar nuevas"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (alreadySavedForSync) SpotifyGreen else TextPrimary
+                                    )
+                                    Text(
+                                        text = "Permite bajar con 1 toque solo las canciones que agregues después",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                            }
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -665,7 +1085,11 @@ fun DownloadsTab(
                                     .padding(horizontal = 18.dp, vertical = 10.dp)
                             ) {
                                 Text(
-                                    text = "Descargar ($selectedCount) MP3",
+                                    text = if (preview.isOfficialAlbum) {
+                                        "Descargar álbum ($selectedCount)"
+                                    } else {
+                                        "Descargar ($selectedCount) MP3"
+                                    },
                                     style = MaterialTheme.typography.labelLarge,
                                     color = if (selectedCount > 0) Color(0xFF121212) else TextMuted
                                 )
@@ -682,6 +1106,128 @@ fun DownloadsTab(
                         candidate = candidate,
                         onToggle = { onToggleCandidate(candidate.id) }
                     )
+                }
+            }
+        }
+
+        // Saved Synced YouTube Playlists Section
+        if (syncedPlaylists.isNotEmpty() &&
+            state.preview == null &&
+            state.searchResults.isEmpty() &&
+            state.albumResults.isEmpty() &&
+            state.artistResults.isEmpty() &&
+            state.selectedArtistProfile == null
+        ) {
+            item(key = "synced_playlists_card") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(ObsidianSurface)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = null,
+                            tint = SpotifyGreen,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Playlists sincronizadas",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Descarga automáticamente solo las canciones nuevas",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+
+                    syncedPlaylists.forEach { savedPl ->
+                        val isSyncingThis = state.syncingPlaylistId == savedPl.id
+                        val anySyncing = state.syncingPlaylistId != null
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(ObsidianElevated)
+                                .clickable { onAnalyze(savedPl.sourceUrl, true) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = savedPl.title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (savedPl.lastKnownTrackCount > 0) {
+                                        "${savedPl.lastKnownTrackCount} pistas conocidas • Toca para abrir"
+                                    } else {
+                                        "Toca Buscar nuevas para sincronizar"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (!anySyncing) SpotifyGreen else SurfacePill)
+                                    .clickable(enabled = !anySyncing) { onSyncSavedPlaylist(savedPl) }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSyncingThis) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(13.dp),
+                                            strokeWidth = 2.dp,
+                                            color = SpotifyGreen
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "Revisando",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextPrimary
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = "Buscar nuevas",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (!anySyncing) Color(0xFF0A0A0A) else TextMuted
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { onRemoveSyncedPlaylist(savedPl.id) },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Quitar sincronización",
+                                    tint = TextMuted,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -757,7 +1303,13 @@ fun DownloadsTab(
                     onPlay = { task.savedSongId?.let(onPlayDownloadedSong) }
                 )
             }
-        } else if (state.preview == null && state.searchResults.isEmpty() && !state.isAnalyzing && !state.isSearching) {
+        } else if (state.preview == null &&
+            state.searchResults.isEmpty() &&
+            state.albumResults.isEmpty() &&
+            state.artistResults.isEmpty() &&
+            state.selectedArtistProfile == null &&
+            !state.isAnalyzing && !state.isSearching
+        ) {
             item(key = "tips_card") {
                 Column(
                     modifier = Modifier
@@ -835,6 +1387,12 @@ private fun SearchResultRow(
                 Text(
                     text = buildString {
                         append(candidate.artist)
+                        if (!candidate.albumName.isNullOrBlank() &&
+                            !candidate.albumName.equals(candidate.title, ignoreCase = true)
+                        ) {
+                            append(" • ")
+                            append(candidate.albumName)
+                        }
                         if (candidate.formattedDuration.isNotEmpty()) {
                             append(" • ")
                             append(candidate.formattedDuration)
@@ -923,6 +1481,12 @@ private fun PlaylistCandidateRow(
                 Text(
                     text = buildString {
                         append(candidate.artist)
+                        if (!candidate.albumName.isNullOrBlank() &&
+                            !candidate.albumName.equals(candidate.title, ignoreCase = true)
+                        ) {
+                            append(" • ")
+                            append(candidate.albumName)
+                        }
                         if (candidate.formattedDuration.isNotEmpty()) {
                             append(" • ")
                             append(candidate.formattedDuration)

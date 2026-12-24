@@ -29,19 +29,27 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -71,12 +79,14 @@ import com.auramusic.player.data.model.Artist
 import com.auramusic.player.data.model.AudioArtworkRequest
 import com.auramusic.player.data.model.Song
 import com.auramusic.player.data.model.SortOption
+import com.auramusic.player.data.model.UserPlaylist
 import com.auramusic.player.data.model.formatDurationMs
 import com.auramusic.player.ui.components.SongArtwork
 import com.auramusic.player.ui.components.SongItemRow
 import com.auramusic.player.ui.theme.LocalAuraPalette
 import com.auramusic.player.ui.theme.ObsidianBase
 import com.auramusic.player.ui.theme.ObsidianElevated
+import com.auramusic.player.ui.theme.ObsidianSurface
 import com.auramusic.player.ui.theme.SoftIndigo
 import com.auramusic.player.ui.theme.SoftTeal
 import com.auramusic.player.ui.theme.SoftWarm
@@ -108,21 +118,40 @@ private data class QuickTileItem(
     val onClick: () -> Unit
 )
 
+fun resolvePlaylistArtwork(playlist: UserPlaylist, resolvedSongs: List<Song>): AudioArtworkRequest? {
+    val custom = playlist.customCoverPath?.takeIf { it.isNotBlank() }
+    if (custom != null) {
+        return AudioArtworkRequest(
+            songId = 0L,
+            contentUri = "",
+            albumArtUri = "",
+            albumId = 0L,
+            customCoverPath = custom
+        )
+    }
+    return resolvedSongs.firstOrNull()?.artworkRequest
+}
+
 @Composable
 fun SongsTab(
     library: LibraryUiState,
     currentSongId: Long?,
     isPlaying: Boolean,
     eqEnabled: Boolean,
+    swipeGesturesEnabled: Boolean,
     bottomPaddingDp: Int,
     onSearchChange: (String) -> Unit,
     onFilterSelect: (LibraryFilter) -> Unit,
     onSortSelect: (SortOption) -> Unit,
     onRescan: () -> Unit,
     onOpenEqualizer: () -> Unit,
+    onOpenStats: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDetail: (CollectionDetail) -> Unit,
+    onSearchInYouTubeDownloads: (String) -> Unit,
     onPlaySongs: (List<Song>, Int, Boolean) -> Unit,
+    onSwipeQueueNext: (Song) -> Unit,
+    onSwipeToggleFavorite: (Song) -> Unit,
     onSongMoreClick: (Song) -> Unit
 ) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
@@ -245,6 +274,14 @@ fun SongsTab(
                         }
                     }
 
+                    IconButton(onClick = onOpenStats) {
+                        Icon(
+                            imageVector = Icons.Rounded.BarChart,
+                            contentDescription = "Tu Resumen Musical",
+                            tint = TextSecondary
+                        )
+                    }
+
                     IconButton(onClick = onOpenSettings) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
@@ -354,11 +391,11 @@ fun SongsTab(
 
                 Spacer(Modifier.height(12.dp))
 
-                // Soft Borderless Search Bar
+                // Soft Borderless Search Bar (Global Search)
                 TextField(
                     value = library.searchQuery,
                     onValueChange = onSearchChange,
-                    placeholder = { Text("Buscar canciones, artistas, carpetas", color = TextSecondary) },
+                    placeholder = { Text("Buscar canciones, álbumes, artistas o listas", color = TextSecondary) },
                     leadingIcon = {
                         Icon(Icons.Rounded.Search, contentDescription = null, tint = TextSecondary)
                     },
@@ -443,17 +480,207 @@ fun SongsTab(
             }
         }
 
+        // Global Search Grouped Sections (Artists, Albums, Playlists) when query is active
+        val trimmedQuery = library.searchQuery.trim()
+        if (trimmedQuery.isNotEmpty()) {
+            val matchingArtists = library.artists.filter {
+                it.name.contains(trimmedQuery, ignoreCase = true)
+            }.take(8)
+            val matchingAlbums = library.albums.filter {
+                it.title.contains(trimmedQuery, ignoreCase = true) ||
+                    it.artist.contains(trimmedQuery, ignoreCase = true)
+            }.take(8)
+            val songById = library.allSongs.associateBy { it.id }
+            val matchingPlaylists = library.playlists.filter {
+                it.name.contains(trimmedQuery, ignoreCase = true)
+            }.take(8)
+
+            if (matchingArtists.isNotEmpty()) {
+                item(key = "global_artists") {
+                    Column(modifier = Modifier.padding(top = 4.dp, bottom = 10.dp)) {
+                        Text(
+                            text = "Artistas",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = SpotifyGreen,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(matchingArtists, key = { "ga_${it.name}" }) { artist ->
+                                Column(
+                                    modifier = Modifier
+                                        .width(86.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            onOpenDetail(
+                                                CollectionDetail(
+                                                    title = artist.name,
+                                                    subtitle = "${artist.songs.size} canciones • ${artist.albumCount} álbumes",
+                                                    songs = artist.songs,
+                                                    artwork = artist.representativeArtwork,
+                                                    seed = artist.name.hashCode().toLong()
+                                                )
+                                            )
+                                        }
+                                        .padding(4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    SongArtwork(
+                                        request = artist.representativeArtwork,
+                                        seed = artist.name.hashCode().toLong(),
+                                        modifier = Modifier.size(68.dp),
+                                        cornerRadius = 34.dp
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = artist.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (matchingAlbums.isNotEmpty()) {
+                item(key = "global_albums") {
+                    Column(modifier = Modifier.padding(bottom = 10.dp)) {
+                        Text(
+                            text = "Álbumes",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = SpotifyGreen,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(matchingAlbums, key = { "gal_${it.id}_${it.title}" }) { album ->
+                                Column(
+                                    modifier = Modifier
+                                        .width(108.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            onOpenDetail(
+                                                CollectionDetail(
+                                                    title = album.title,
+                                                    subtitle = album.artist,
+                                                    songs = album.songs,
+                                                    artwork = album.representativeArtwork,
+                                                    seed = album.id,
+                                                    showTrackNumbers = true
+                                                )
+                                            )
+                                        }
+                                        .padding(4.dp)
+                                ) {
+                                    SongArtwork(
+                                        request = album.representativeArtwork,
+                                        seed = album.id,
+                                        modifier = Modifier.size(100.dp),
+                                        cornerRadius = 8.dp
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = album.title,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = album.artist,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (matchingPlaylists.isNotEmpty()) {
+                item(key = "global_playlists") {
+                    Column(modifier = Modifier.padding(bottom = 10.dp)) {
+                        Text(
+                            text = "Tus listas",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = SpotifyGreen,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(matchingPlaylists, key = { "gpl_${it.id}" }) { pl ->
+                                val plSongs = pl.songIds.mapNotNull { songById[it] }
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(ObsidianElevated)
+                                        .clickable {
+                                            onOpenDetail(
+                                                CollectionDetail(
+                                                    title = pl.name,
+                                                    subtitle = "${plSongs.size} canciones",
+                                                    songs = plSongs,
+                                                    artwork = resolvePlaylistArtwork(pl, plSongs),
+                                                    seed = pl.id.hashCode().toLong(),
+                                                    userPlaylistId = pl.id
+                                                )
+                                            )
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    SongArtwork(
+                                        request = resolvePlaylistArtwork(pl, plSongs),
+                                        seed = pl.id.hashCode().toLong(),
+                                        modifier = Modifier.size(38.dp),
+                                        cornerRadius = 6.dp
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = pl.name,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = TextPrimary,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = "${plSongs.size} pistas",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if (library.filteredSongs.isEmpty()) {
             item {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(36.dp),
-                    contentAlignment = Alignment.Center
+                        .padding(horizontal = 24.dp, vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
                         text = if (library.searchQuery.isNotBlank()) {
-                            "No hay resultados para \"${library.searchQuery}\""
+                            "No hay canciones locales para \"${library.searchQuery}\""
                         } else if (library.activeFilter == LibraryFilter.FAVORITES) {
                             "Aún no tienes canciones favoritas"
                         } else {
@@ -462,9 +689,45 @@ fun SongsTab(
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )
+                    if (trimmedQuery.isNotEmpty()) {
+                        Spacer(Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(SpotifyGreen)
+                                .clickable { onSearchInYouTubeDownloads(trimmedQuery) }
+                                .padding(horizontal = 18.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = null,
+                                tint = Color(0xFF0A0A0A),
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Buscar \"$trimmedQuery\" para descargar MP3",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color(0xFF0A0A0A),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         } else {
+            if (trimmedQuery.isNotEmpty()) {
+                item(key = "global_songs_header") {
+                    Text(
+                        text = "Canciones (${library.filteredSongs.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = SpotifyGreen,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
+            }
             itemsIndexed(library.filteredSongs, key = { _, song -> song.id }) { idx, song ->
                 SongItemRow(
                     song = song,
@@ -472,8 +735,50 @@ fun SongsTab(
                     isPlaying = isPlaying,
                     isFavorite = song.id in library.favoriteIds,
                     onClick = { onPlaySongs(library.filteredSongs, idx, false) },
-                    onMoreClick = { onSongMoreClick(song) }
+                    onMoreClick = { onSongMoreClick(song) },
+                    onSwipeQueueNext = if (swipeGesturesEnabled) {
+                        { onSwipeQueueNext(song) }
+                    } else null,
+                    onSwipeToggleFavorite = if (swipeGesturesEnabled) {
+                        { onSwipeToggleFavorite(song) }
+                    } else null
                 )
+            }
+            if (trimmedQuery.isNotEmpty()) {
+                item(key = "global_yt_bridge") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ObsidianSurface)
+                            .clickable { onSearchInYouTubeDownloads(trimmedQuery) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = null,
+                            tint = SpotifyGreen,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "¿No está aquí? Buscar \"$trimmedQuery\" en YouTube",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Descargar directo en MP3 con portada y letra .lrc",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -598,14 +903,28 @@ fun ArtistsTab(
 @Composable
 fun LibraryCollectionsTab(
     library: LibraryUiState,
+    playCounts: Map<Long, Int>,
     bottomPaddingDp: Int,
     onOpenDetail: (CollectionDetail) -> Unit,
+    onOpenStats: () -> Unit,
     onCreatePlaylistClick: () -> Unit,
     onDeletePlaylist: (String) -> Unit
 ) {
     val songById = remember(library.allSongs) { library.allSongs.associateBy { it.id } }
     val favoriteSongs = remember(library.allSongs, library.favoriteIds) {
         library.allSongs.filter { it.id in library.favoriteIds }
+    }
+    val downloadedInAuraSongs = remember(library.allSongs) {
+        library.allSongs.filter {
+            it.folderPath.contains("AuraMusic", ignoreCase = true) ||
+                it.album.equals("Aura Descargas", ignoreCase = true)
+        }
+    }
+    val unplayedRediscoverSongs = remember(library.allSongs, playCounts) {
+        library.allSongs.filter { (playCounts[it.id] ?: 0) == 0 }
+    }
+    val losslessSongs = remember(library.allSongs) {
+        library.allSongs.filter { it.isLosslessOrHiRes }
     }
 
     LazyColumn(
@@ -638,11 +957,19 @@ fun LibraryCollectionsTab(
 
         item {
             LibraryRowItem(
+                icon = Icons.Rounded.BarChart,
+                iconBg = ObsidianSurface,
+                iconTint = SpotifyGreen,
+                title = "Tu Resumen Musical",
+                subtitle = "Estadísticas • Top canciones, artistas y tiempo escuchado",
+                onClick = onOpenStats
+            )
+            LibraryRowItem(
                 icon = Icons.Rounded.Favorite,
                 iconBg = SoftIndigo,
                 iconTint = SpotifyGreen,
                 title = "Canciones que te gustan",
-                subtitle = "Lista • ${favoriteSongs.size} canciones",
+                subtitle = "Lista inteligente • ${favoriteSongs.size} canciones",
                 onClick = {
                     onOpenDetail(
                         CollectionDetail(
@@ -660,7 +987,7 @@ fun LibraryCollectionsTab(
                 iconBg = SoftWarm,
                 iconTint = TextPrimary,
                 title = "Más escuchadas",
-                subtitle = "Lista • ${library.mostPlayedSongs.size} canciones",
+                subtitle = "Lista inteligente • ${library.mostPlayedSongs.size} canciones",
                 onClick = {
                     onOpenDetail(
                         CollectionDetail(
@@ -678,7 +1005,7 @@ fun LibraryCollectionsTab(
                 iconBg = SoftTeal,
                 iconTint = TextPrimary,
                 title = "Escuchadas recientemente",
-                subtitle = "Lista • ${library.recentSongs.size} canciones",
+                subtitle = "Lista inteligente • ${library.recentSongs.size} canciones",
                 onClick = {
                     onOpenDetail(
                         CollectionDetail(
@@ -691,6 +1018,66 @@ fun LibraryCollectionsTab(
                     )
                 }
             )
+            if (downloadedInAuraSongs.isNotEmpty()) {
+                LibraryRowItem(
+                    icon = Icons.Rounded.Download,
+                    iconBg = ObsidianElevated,
+                    iconTint = SpotifyGreen,
+                    title = "Descargadas en Aura",
+                    subtitle = "Lista inteligente • ${downloadedInAuraSongs.size} canciones",
+                    onClick = {
+                        onOpenDetail(
+                            CollectionDetail(
+                                title = "Descargadas en Aura",
+                                subtitle = "${downloadedInAuraSongs.size} canciones",
+                                songs = downloadedInAuraSongs,
+                                artwork = downloadedInAuraSongs.firstOrNull()?.artworkRequest,
+                                seed = 404L
+                            )
+                        )
+                    }
+                )
+            }
+            if (unplayedRediscoverSongs.isNotEmpty()) {
+                LibraryRowItem(
+                    icon = Icons.Rounded.Explore,
+                    iconBg = ObsidianElevated,
+                    iconTint = TextPrimary,
+                    title = "Joyas por redescubrir",
+                    subtitle = "Sin reproducir aún • ${unplayedRediscoverSongs.size} canciones",
+                    onClick = {
+                        onOpenDetail(
+                            CollectionDetail(
+                                title = "Joyas por redescubrir",
+                                subtitle = "${unplayedRediscoverSongs.size} canciones por escuchar",
+                                songs = unplayedRediscoverSongs,
+                                artwork = unplayedRediscoverSongs.firstOrNull()?.artworkRequest,
+                                seed = 505L
+                            )
+                        )
+                    }
+                )
+            }
+            if (losslessSongs.isNotEmpty()) {
+                LibraryRowItem(
+                    icon = Icons.Rounded.HighQuality,
+                    iconBg = ObsidianElevated,
+                    iconTint = SpotifyGreen,
+                    title = "Audio Hi-Res y Sin Pérdida",
+                    subtitle = "FLAC / WAV / ALAC • ${losslessSongs.size} canciones",
+                    onClick = {
+                        onOpenDetail(
+                            CollectionDetail(
+                                title = "Audio Hi-Res y Sin Pérdida",
+                                subtitle = "${losslessSongs.size} pistas sin pérdida",
+                                songs = losslessSongs,
+                                artwork = losslessSongs.firstOrNull()?.artworkRequest,
+                                seed = 606L
+                            )
+                        )
+                    }
+                )
+            }
         }
 
         if (library.playlists.isNotEmpty()) {
@@ -704,6 +1091,7 @@ fun LibraryCollectionsTab(
             }
             items(library.playlists, key = { it.id }) { pl ->
                 val resolvedSongs = pl.songIds.mapNotNull { songById[it] }
+                val plArtwork = resolvePlaylistArtwork(pl, resolvedSongs)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -713,7 +1101,7 @@ fun LibraryCollectionsTab(
                                     title = pl.name,
                                     subtitle = "${resolvedSongs.size} canciones",
                                     songs = resolvedSongs,
-                                    artwork = resolvedSongs.firstOrNull()?.artworkRequest,
+                                    artwork = plArtwork,
                                     seed = pl.id.hashCode().toLong(),
                                     userPlaylistId = pl.id
                                 )
@@ -722,9 +1110,9 @@ fun LibraryCollectionsTab(
                         .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (resolvedSongs.isNotEmpty()) {
+                    if (plArtwork != null) {
                         SongArtwork(
-                            request = resolvedSongs.first().artworkRequest,
+                            request = plArtwork,
                             seed = pl.id.hashCode().toLong(),
                             modifier = Modifier.size(52.dp),
                             cornerRadius = 6.dp
@@ -841,16 +1229,23 @@ fun CollectionDetailScreen(
     currentSongId: Long?,
     isPlaying: Boolean,
     favoriteIds: Set<Long>,
+    swipeGesturesEnabled: Boolean = true,
     bottomPaddingDp: Int,
     onBack: () -> Unit,
     onPlaySongs: (List<Song>, Int, Boolean) -> Unit,
     onSongMoreClick: (Song) -> Unit,
-    onRenamePlaylist: ((String, String) -> Unit)? = null
+    onSwipeQueueNext: ((Song) -> Unit)? = null,
+    onSwipeToggleFavorite: ((Song) -> Unit)? = null,
+    onRenamePlaylist: ((String, String) -> Unit)? = null,
+    onPickPlaylistCover: ((String) -> Unit)? = null,
+    onMovePlaylistSong: ((String, Int, Int) -> Unit)? = null,
+    onRemovePlaylistSong: ((String, Long) -> Unit)? = null
 ) {
     val palette = LocalAuraPalette.current
     val totalDuration = remember(detail.songs) { detail.songs.sumOf { it.durationMs } }
     val headerTop = lerp(ObsidianBase, palette.deepBackdrop, 0.85f)
     var showRenameDialog by remember { mutableStateOf(false) }
+    var reorderMode by remember(detail.userPlaylistId) { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -878,9 +1273,35 @@ fun CollectionDetailScreen(
                         IconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Volver", tint = TextPrimary)
                         }
-                        if (detail.userPlaylistId != null && onRenamePlaylist != null) {
-                            IconButton(onClick = { showRenameDialog = true }) {
-                                Icon(Icons.Rounded.Edit, contentDescription = "Renombrar lista", tint = TextSecondary)
+                        if (detail.userPlaylistId != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (onPickPlaylistCover != null) {
+                                    IconButton(onClick = { onPickPlaylistCover(detail.userPlaylistId) }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Image,
+                                            contentDescription = "Cambiar portada de lista",
+                                            tint = TextSecondary
+                                        )
+                                    }
+                                }
+                                if (onMovePlaylistSong != null && detail.songs.size > 1) {
+                                    IconButton(onClick = { reorderMode = !reorderMode }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SwapVert,
+                                            contentDescription = "Reordenar canciones",
+                                            tint = if (reorderMode) SpotifyGreen else TextSecondary
+                                        )
+                                    }
+                                }
+                                if (onRenamePlaylist != null) {
+                                    IconButton(onClick = { showRenameDialog = true }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = "Renombrar lista",
+                                            tint = TextSecondary
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -959,6 +1380,7 @@ fun CollectionDetailScreen(
         }
 
         itemsIndexed(detail.songs, key = { idx, s -> "${idx}_${s.id}" }) { idx, song ->
+            val plId = detail.userPlaylistId
             SongItemRow(
                 song = song,
                 isCurrent = song.id == currentSongId,
@@ -968,6 +1390,57 @@ fun CollectionDetailScreen(
                 onMoreClick = { onSongMoreClick(song) },
                 trackNumberLabel = if (detail.showTrackNumbers) {
                     (if (song.trackNumber > 0) song.trackNumber else idx + 1).toString()
+                } else null,
+                onSwipeQueueNext = if (swipeGesturesEnabled && !reorderMode && onSwipeQueueNext != null) {
+                    { onSwipeQueueNext(song) }
+                } else null,
+                onSwipeToggleFavorite = if (swipeGesturesEnabled && !reorderMode && onSwipeToggleFavorite != null) {
+                    { onSwipeToggleFavorite(song) }
+                } else null,
+                trailingExtras = if (reorderMode && plId != null && onMovePlaylistSong != null) {
+                    {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { if (idx > 0) onMovePlaylistSong(plId, idx, idx - 1) },
+                                enabled = idx > 0,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowUp,
+                                    contentDescription = "Subir",
+                                    tint = if (idx > 0) TextPrimary else TextMuted.copy(alpha = 0.35f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (idx < detail.songs.lastIndex) onMovePlaylistSong(plId, idx, idx + 1)
+                                },
+                                enabled = idx < detail.songs.lastIndex,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = "Bajar",
+                                    tint = if (idx < detail.songs.lastIndex) TextPrimary else TextMuted.copy(alpha = 0.35f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            if (onRemovePlaylistSong != null) {
+                                IconButton(
+                                    onClick = { onRemovePlaylistSong(plId, song.id) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Quitar",
+                                        tint = TextMuted,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 } else null
             )
         }

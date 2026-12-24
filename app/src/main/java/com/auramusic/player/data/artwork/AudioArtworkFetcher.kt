@@ -21,7 +21,7 @@ import java.io.File
 
 class AudioArtworkKeyer : Keyer<AudioArtworkRequest> {
     override fun key(data: AudioArtworkRequest, options: Options): String {
-        val customSuffix = data.customCoverPath?.let { "_c${File(it).lastModified()}" }.orEmpty()
+        val customSuffix = data.customCoverPath?.let { "_c${it.hashCode()}_${File(it).lastModified()}" }.orEmpty()
         return if (data.albumId > 0L) {
             "aura_album_art_${data.albumId}_${data.songId}$customSuffix"
         } else {

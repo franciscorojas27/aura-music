@@ -105,10 +105,14 @@ import kotlin.math.roundToInt
 fun StudioEqualizerScreen(
     eqState: EqualizerUiState,
     outputDevice: AudioOutputDevice,
+    hasLinkedDeviceProfile: Boolean,
+    autoSwitchDeviceEq: Boolean,
     spectrumBars: List<Float>,
     rtaRunning: Boolean,
     onClose: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
+    onSaveDeviceProfile: () -> Unit,
+    onRemoveDeviceProfile: () -> Unit,
     onSwitchAbSlot: (Char) -> Unit,
     onCopyAbSlot: () -> Unit,
     onBandChanged: (Int, Float) -> Unit,
@@ -245,7 +249,86 @@ fun StudioEqualizerScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(bottom = 28.dp)
             ) {
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
+
+                // 0. Per-Device Auto-EQ Profile Link Strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ObsidianSurface)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = outputIcon,
+                        contentDescription = null,
+                        tint = if (hasLinkedDeviceProfile) SpotifyGreen else TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (hasLinkedDeviceProfile) {
+                                "Perfil guardado para ${outputDevice.name}"
+                            } else {
+                                "Perfil automático por dispositivo"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = when {
+                                !autoSwitchDeviceEq -> "Cambio automático desactivado en Ajustes"
+                                hasLinkedDeviceProfile -> "Se aplica solo al conectar ${outputDevice.name}"
+                                else -> "Vincula esta curva para ${outputDevice.name}"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(SpotifyGreen)
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSaveDeviceProfile()
+                                }
+                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (hasLinkedDeviceProfile) "Actualizar" else "Vincular",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF0A0A0A)
+                            )
+                        }
+                        if (hasLinkedDeviceProfile) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(ObsidianElevated)
+                                    .clickable { onRemoveDeviceProfile() }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "Quitar",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
 
                 // 1. FabFilter-style Interactive Frequency Response + Live FFT RTA Spectrum
                 Box(

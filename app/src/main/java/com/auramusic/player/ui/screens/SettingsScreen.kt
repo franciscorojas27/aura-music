@@ -68,9 +68,14 @@ fun SettingsScreen(
     allFolders: List<MusicFolder>,
     hasYouTubeSession: Boolean,
     downloadHistoryCount: Int,
+    deviceProfilesCount: Int,
     onClose: () -> Unit,
     onToggleVolumeNormalization: (Boolean) -> Unit,
     onToggleKeepScreenOnWhilePlaying: (Boolean) -> Unit,
+    onToggleAutoSwitchDeviceEq: (Boolean) -> Unit,
+    onToggleResumeOnHeadsetConnect: (Boolean) -> Unit,
+    onToggleSmoothSleepFadeOut: (Boolean) -> Unit,
+    onToggleSwipeRowGestures: (Boolean) -> Unit,
     onOpenEqualizer: () -> Unit,
     onSelectDefaultQuality: (Mp3Quality) -> Unit,
     onToggleAutoLyrics: (Boolean) -> Unit,
@@ -138,6 +143,38 @@ fun SettingsScreen(
                         subtitle = "Evita que la pantalla se apague mientras escuchas música en la app (siempre activa en letras)",
                         checked = settings.keepScreenOnWhilePlaying,
                         onCheckedChange = onToggleKeepScreenOnWhilePlaying
+                    )
+                    HorizontalDivider(color = DividerSubtle)
+                    SettingsToggleRow(
+                        title = "EQ automático por dispositivo",
+                        subtitle = if (deviceProfilesCount > 0) {
+                            "Aplica la curva vinculada al conectar audífonos o Bluetooth ($deviceProfilesCount perfiles)"
+                        } else {
+                            "Cambia automáticamente de perfil EQ según el dispositivo de salida conectado"
+                        },
+                        checked = settings.autoSwitchDeviceEq,
+                        onCheckedChange = onToggleAutoSwitchDeviceEq
+                    )
+                    HorizontalDivider(color = DividerSubtle)
+                    SettingsToggleRow(
+                        title = "Reanudar al conectar audífonos",
+                        subtitle = "Continúa tu música automáticamente al conectar auriculares o Bluetooth",
+                        checked = settings.resumeOnHeadsetConnect,
+                        onCheckedChange = onToggleResumeOnHeadsetConnect
+                    )
+                    HorizontalDivider(color = DividerSubtle)
+                    SettingsToggleRow(
+                        title = "Fundido suave en temporizador",
+                        subtitle = "Baja el volumen progresivamente antes de pausar al terminar el timer",
+                        checked = settings.smoothSleepFadeOut,
+                        onCheckedChange = onToggleSmoothSleepFadeOut
+                    )
+                    HorizontalDivider(color = DividerSubtle)
+                    SettingsToggleRow(
+                        title = "Gestos rápidos en listas",
+                        subtitle = "Desliza una canción a la derecha para poner a continuación o a la izquierda para favorita",
+                        checked = settings.swipeRowGesturesEnabled,
+                        onCheckedChange = onToggleSwipeRowGestures
                     )
                     HorizontalDivider(color = DividerSubtle)
                     SettingsActionRow(

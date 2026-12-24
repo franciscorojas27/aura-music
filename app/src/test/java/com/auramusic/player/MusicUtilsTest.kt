@@ -1,17 +1,34 @@
 package com.auramusic.player
 
+import com.auramusic.player.data.metadata.AudioFileTagTools
+import com.auramusic.player.data.metadata.EmbeddedTagUpdate
 import com.auramusic.player.data.model.AppSettings
 import com.auramusic.player.data.model.AudioTechInfo
+import com.auramusic.player.data.model.DeviceEqProfile
 import com.auramusic.player.data.model.PersistedDownloadRecord
 import com.auramusic.player.data.model.PersistedUserData
 import com.auramusic.player.data.model.Song
+import com.auramusic.player.data.model.SongBookmark
+import com.auramusic.player.data.model.SyncedYouTubePlaylist
 import com.auramusic.player.data.model.formatDurationMs
 import com.auramusic.player.data.model.generateWaveformSilhouette
 import com.auramusic.player.data.model.shouldKeepScreenOn
 import com.auramusic.player.data.repository.MusicRepository
+import com.auramusic.player.download.CatalogAlbumItem
 import com.auramusic.player.download.LyricsFetcher
+import com.auramusic.player.download.MusicCatalogResolver
 import com.auramusic.player.download.YouTubeSearchFetcher
 import com.auramusic.player.download.YouTubeUrlParser
+import com.auramusic.player.playback.AudioOutputDevice
+import com.auramusic.player.ui.screens.PITCH_432_HZ_RATIO
+import com.auramusic.player.ui.screens.formatLrcTimestampTag
+import com.auramusic.player.ui.screens.pitchRatioToNearestSemitones
+import com.auramusic.player.ui.screens.semitonesToPitchRatio
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import com.auramusic.player.playback.CompressorMode
@@ -332,6 +349,10 @@ class MusicUtilsTest {
                 preferredLyricsLanguage = "EN",
                 volumeNormalizationEnabled = true,
                 keepScreenOnWhilePlaying = true,
+                autoSwitchDeviceEq = true,
+                resumeOnHeadsetConnect = true,
+                smoothSleepFadeOut = true,
+                swipeRowGesturesEnabled = true,
                 excludedFolderPaths = setOf("/storage/emulated/0/WhatsApp")
             ),
             downloadHistory = listOf(
@@ -342,7 +363,29 @@ class MusicUtilsTest {
                     lyricsBadge = "LRC ES/EN"
                 )
             ),
-            lyricsOffsetsMs = mapOf(10L to -500L)
+            lyricsOffsetsMs = mapOf(10L to -500L),
+            deviceEqProfiles = mapOf(
+                "BT:galaxy buds3 pro" to DeviceEqProfile(
+                    deviceKey = "BT:galaxy buds3 pro",
+                    deviceName = "Galaxy Buds3 Pro",
+                    bandGainsDb = listOf(2f, 1.5f, 0f, -1f, 0f, 1f, 1.5f, 2f, 2f, 1.5f),
+                    preampDb = -1.5f
+                )
+            ),
+            syncedYouTubePlaylists = listOf(
+                SyncedYouTubePlaylist(
+                    id = "pl_1",
+                    title = "Gym Mix",
+                    sourceUrl = "https://www.youtube.com/playlist?list=PL12345",
+                    lastKnownTrackCount = 24
+                )
+            ),
+            songBookmarks = mapOf(
+                10L to listOf(SongBookmark(id = "bm_1", positionMs = 64_000L, label = "Drop"))
+            ),
+            totalListeningMs = 3_600_000L,
+            dailyListeningMs = mapOf("2026-12-24" to 1_800_000L),
+            artistListeningMs = mapOf("Bad Bunny" to 1_200_000L)
         )
         val encoded = json.encodeToString(original)
         val decoded = json.decodeFromString<PersistedUserData>(encoded)
@@ -362,5 +405,189 @@ class MusicUtilsTest {
         // Setting disabled and not viewing lyrics allows normal screen timeout
         assertFalse(shouldKeepScreenOn(isViewingLyrics = false, keepScreenOnWhilePlaying = false, isPlaying = true))
         assertFalse(shouldKeepScreenOn(isViewingLyrics = false, keepScreenOnWhilePlaying = false, isPlaying = false))
+    }
+
+    @Test
+    fun audioFileTagTools_writesAndReadsId3v23TagsCoverAndEmbeddedLyrics() {
+        val src = File.createTempFile("aura_test_src_", ".mp3")
+        val dst = File.createTempFile("aura_test_dst_", ".mp3")
+        val dst2 = File.createTempFile("aura_test_dst2_", ".mp3")
+        try {
+            // Fake MP3 frame bytes
+            val fakeAudioPayload = ByteArray(512) { (0xFF - (it % 37)).toByte() }
+            src.writeBytes(fakeAudioPayload)
+
+            val fakeJpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2, 3, 0xFF.toByte(), 0xD9.toByte())
+            val wrote1 = AudioFileTagTools.writeMp3TagsToFile(
+                sourceMp3 = src,
+                destMp3 = dst,
+                update = EmbeddedTagUpdate(
+                    title = "Canción Épica",
+                    artist = "Artista Ñ",
+                    album = "Álbum Cúspide",
+                    year = 2026,
+                    trackNumber = 7,
+                    lyricsText = "[00:10.50]Letra incrustada en español",
+                    coverJpegBytes = fakeJpeg
+                )
+            )
+            assertTrue(wrote1)
+
+            val parsed1 = AudioFileTagTools.readId3TagsFromFile(dst)
+            assertNotNull(parsed1)
+            assertEquals("Canción Épica", parsed1!!.title)
+            assertEquals("Artista Ñ", parsed1.artist)
+            assertEquals("Álbum Cúspide", parsed1.album)
+            assertEquals(2026, parsed1.year)
+            assertEquals(7, parsed1.trackNumber)
+            assertEquals("[00:10.50]Letra incrustada en español", parsed1.lyrics)
+            assertTrue(parsed1.hasCoverArt)
+
+            // Subsequent partial edit preserves untouched cover art & USLT lyrics
+            val wrote2 = AudioFileTagTools.writeMp3TagsToFile(
+                sourceMp3 = dst,
+                destMp3 = dst2,
+                update = EmbeddedTagUpdate(title = "Canción Editada 2")
+            )
+            assertTrue(wrote2)
+            val parsed2 = AudioFileTagTools.readId3TagsFromFile(dst2)
+            assertNotNull(parsed2)
+            assertEquals("Canción Editada 2", parsed2!!.title)
+            assertEquals("Artista Ñ", parsed2.artist)
+            assertEquals("[00:10.50]Letra incrustada en español", parsed2.lyrics)
+            assertTrue(parsed2.hasCoverArt)
+        } finally {
+            src.delete()
+            dst.delete()
+            dst2.delete()
+        }
+    }
+
+    @Test
+    fun audioFileTagTools_extractsEmbeddedLyricsFromFlacVorbisComment() {
+        val vendor = "AuraTest".toByteArray(Charsets.UTF_8)
+        val comment = "LYRICS=[00:05.00]Flac lossless lyrics".toByteArray(Charsets.UTF_8)
+        val vorbisPayload = ByteBuffer.allocate(4 + vendor.size + 4 + 4 + comment.size)
+            .order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(vendor.size)
+            .put(vendor)
+            .putInt(1)
+            .putInt(comment.size)
+            .put(comment)
+            .array()
+
+        val flacStream = ByteArrayOutputStream().apply {
+            write("fLaC".toByteArray(Charsets.US_ASCII))
+            // Last metadata block (0x80) | VORBIS_COMMENT (4) = 0x84
+            write(0x84)
+            write((vorbisPayload.size ushr 16) and 0xFF)
+            write((vorbisPayload.size ushr 8) and 0xFF)
+            write(vorbisPayload.size and 0xFF)
+            write(vorbisPayload)
+        }.toByteArray()
+
+        val extracted = AudioFileTagTools.extractEmbeddedLyricsFromStream(ByteArrayInputStream(flacStream))
+        assertEquals("[00:05.00]Flac lossless lyrics", extracted)
+    }
+
+    @Test
+    fun deviceProfileKey_andSemitonePitchHelpers_areAccurate() {
+        val bt = AudioOutputDevice(name = "Galaxy Buds3 Pro", category = "Bluetooth", isWireless = true)
+        assertEquals("BT:galaxy buds3 pro", bt.deviceKey)
+        assertTrue(bt.isExternalHeadsetOrDevice)
+
+        val spk = AudioOutputDevice(name = "Altavoz del teléfono", category = "Altavoz")
+        assertEquals("SPEAKER", spk.deviceKey)
+        assertFalse(spk.isExternalHeadsetOrDevice)
+
+        assertEquals(0.9818f, PITCH_432_HZ_RATIO, 0.0005f)
+        assertEquals(-2, pitchRatioToNearestSemitones(semitonesToPitchRatio(-2)))
+        assertEquals(3, pitchRatioToNearestSemitones(semitonesToPitchRatio(3)))
+        assertEquals("[01:23.45]", formatLrcTimestampTag(83_450L))
+    }
+
+    @Test
+    fun musicCatalogResolver_parsesSongsAlbumsAndMatchesMetadataCleanly() {
+        val songsJson = """
+            {
+              "resultCount": 1,
+              "results": [
+                {
+                  "wrapperType": "track",
+                  "kind": "song",
+                  "trackId": 998877,
+                  "artistName": "Bad Bunny",
+                  "collectionName": "nadie sabe lo que va a pasar mañana",
+                  "trackName": "MONACO",
+                  "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music116/100x100bb.jpg",
+                  "releaseDate": "2023-10-13T12:00:00Z",
+                  "trackNumber": 3,
+                  "trackTimeMillis": 267226
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsedSongs = MusicCatalogResolver.parseCatalogSongsJson(songsJson)
+        assertEquals(1, parsedSongs.size)
+        assertEquals("MONACO", parsedSongs[0].title)
+        assertEquals("Bad Bunny", parsedSongs[0].artist)
+        assertEquals("nadie sabe lo que va a pasar mañana", parsedSongs[0].albumName)
+        assertEquals(2023, parsedSongs[0].year)
+        assertEquals(3, parsedSongs[0].trackNumber)
+        assertTrue(parsedSongs[0].thumbnailUrl.contains("600x600bb.jpg"))
+
+        val matched = MusicCatalogResolver.pickBestTrackMatch(
+            rawJson = songsJson,
+            cleanTitle = "MONACO",
+            cleanArtist = "Bad Bunny",
+            durationSec = 267L
+        )
+        assertNotNull(matched)
+        assertEquals("nadie sabe lo que va a pasar mañana", matched!!.album)
+        assertEquals(3, matched.trackNumber)
+
+        val albumLookupJson = """
+            {
+              "resultCount": 3,
+              "results": [
+                {
+                  "wrapperType": "collection",
+                  "collectionId": 555,
+                  "collectionName": "Un Verano Sin Ti",
+                  "artistName": "Bad Bunny",
+                  "releaseDate": "2022-05-06T07:00:00Z",
+                  "trackCount": 2,
+                  "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg"
+                },
+                {
+                  "wrapperType": "track",
+                  "trackId": 1002,
+                  "trackName": "Después de la Playa",
+                  "artistName": "Bad Bunny",
+                  "trackNumber": 2,
+                  "discNumber": 1,
+                  "trackTimeMillis": 230000
+                },
+                {
+                  "wrapperType": "track",
+                  "trackId": 1001,
+                  "trackName": "Moscow Mule",
+                  "artistName": "Bad Bunny",
+                  "trackNumber": 1,
+                  "discNumber": 1,
+                  "trackTimeMillis": 245000
+                }
+              ]
+            }
+        """.trimIndent()
+        val albumItem = CatalogAlbumItem(555L, "Un Verano Sin Ti", "Bad Bunny", 2022, 2, "")
+        val preview = MusicCatalogResolver.parseAlbumLookupJson(albumLookupJson, albumItem)
+        assertNotNull(preview)
+        assertTrue(preview!!.isOfficialAlbum)
+        assertEquals(2, preview.tracks.size)
+        assertEquals("Moscow Mule", preview.tracks[0].title)
+        assertEquals(1, preview.tracks[0].trackNumber)
+        assertEquals("Después de la Playa", preview.tracks[1].title)
     }
 }

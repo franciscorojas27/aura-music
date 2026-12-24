@@ -47,6 +47,9 @@ data class YouTubeTrackCandidate(
     val durationSec: Long,
     val thumbnailUrl: String,
     val videoUrl: String,
+    val albumName: String? = null,
+    val year: Int = 0,
+    val trackNumber: Int = 0,
     val selected: Boolean = true,
     val alreadyDownloaded: Boolean = false
 ) {
@@ -69,6 +72,10 @@ data class YouTubePreview(
     val isPlaylist: Boolean,
     val playlistTitle: String?,
     val tracks: List<YouTubeTrackCandidate>,
+    val albumArtist: String? = null,
+    val albumYear: Int = 0,
+    val albumArtworkUrl: String? = null,
+    val isOfficialAlbum: Boolean = false,
     val canSwitchToPlaylist: Boolean = false,
     val canSwitchToSingle: Boolean = false
 )
@@ -81,6 +88,10 @@ data class DownloadTask(
     val thumbnailUrl: String,
     val videoUrl: String,
     val quality: Mp3Quality,
+    val albumName: String? = null,
+    val year: Int = 0,
+    val trackNumber: Int = 0,
+    val durationSec: Long = 0L,
     val playlistName: String? = null,
     val autoPlaylistId: String? = null,
     val status: DownloadStatus = DownloadStatus.QUEUED,
@@ -103,14 +114,19 @@ data class DownloadsUiState(
     val engineStatus: EngineStatus = EngineStatus.IDLE,
     val engineVersion: String? = null,
     val engineMessage: String? = null,
+    val searchMode: DownloadSearchMode = DownloadSearchMode.SONGS,
     val isAnalyzing: Boolean = false,
     val isSearching: Boolean = false,
     val analyzeError: String? = null,
     val preview: YouTubePreview? = null,
     val searchResults: List<YouTubeTrackCandidate> = emptyList(),
+    val albumResults: List<CatalogAlbumItem> = emptyList(),
+    val artistResults: List<CatalogArtistItem> = emptyList(),
+    val selectedArtistProfile: CatalogArtistProfile? = null,
     val selectedQuality: Mp3Quality = Mp3Quality.HIGH_320,
     val createPlaylistForBatch: Boolean = true,
     val hasYouTubeSession: Boolean = false,
+    val syncingPlaylistId: String? = null,
     val downloadedVideoIds: Set<String> = emptySet(),
     val tasks: List<DownloadTask> = emptyList()
 ) {

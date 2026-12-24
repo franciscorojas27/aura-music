@@ -1,11 +1,13 @@
 package com.auramusic.player.ui.viewmodel
 
 import android.app.Application
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,19 +19,27 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.auramusic.player.AuraApplication
 import com.auramusic.player.data.artwork.loadArtworkBitmap
+import com.auramusic.player.data.metadata.AudioFileTagTools
+import com.auramusic.player.data.metadata.EmbeddedTagUpdate
 import com.auramusic.player.data.model.Album
 import com.auramusic.player.data.model.AppSettings
 import com.auramusic.player.data.model.Artist
 import com.auramusic.player.data.model.AudioTechInfo
 import com.auramusic.player.data.model.CustomEqPreset
+import com.auramusic.player.data.model.DeviceEqProfile
 import com.auramusic.player.data.model.MusicFolder
 import com.auramusic.player.data.model.PersistedUserData
 import com.auramusic.player.data.model.Song
+import com.auramusic.player.data.model.SongBookmark
 import com.auramusic.player.data.model.SongMetadataOverride
 import com.auramusic.player.data.model.SortOption
+import com.auramusic.player.data.model.SyncedYouTubePlaylist
 import com.auramusic.player.data.model.TrackLyrics
 import com.auramusic.player.data.model.UserPlaylist
 import com.auramusic.player.data.model.formatDurationMs
+import com.auramusic.player.download.CatalogAlbumItem
+import com.auramusic.player.download.CatalogArtistItem
+import com.auramusic.player.download.DownloadSearchMode
 import com.auramusic.player.download.DownloadsUiState
 import com.auramusic.player.download.LyricsFetcher
 import com.auramusic.player.download.Mp3Quality
@@ -40,6 +50,8 @@ import com.auramusic.player.playback.CompressorMode
 import com.auramusic.player.playback.EqualizerUiState
 import com.auramusic.player.playback.MusicPlaybackService
 import com.auramusic.player.playback.StudioEqPreset
+import com.auramusic.player.ui.screens.ListeningStatsSummary
+import com.auramusic.player.ui.screens.buildListeningStatsSummary
 import com.auramusic.player.ui.theme.AuraPalette
 import com.auramusic.player.ui.theme.extractAuraPalette
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +72,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
 
 enum class LibraryFilter(val label: String) {
     ALL("Todas"),
@@ -90,6 +106,7 @@ data class PlaybackUiState(
     val lyrics: TrackLyrics? = null,
     val lyricsOffsetMs: Long = 0L,
     val isFetchingLyrics: Boolean = false,
+    val bookmarks: List<SongBookmark> = emptyList(),
     val techInfo: AudioTechInfo? = null,
     val sleepTimer: SleepTimerState = SleepTimerState()
 )
@@ -130,6 +147,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var lyricsJob: Job? = null
     private var techInfoJob: Job? = null
     private var eqPersistJob: Job? = null
+    @Volatile private var sleepTimerFadingOut = false
+    private var pendingTagWritePayload: Pair<Uri, EmbeddedTagUpdate>? = null
+
+    private val _pendingWritePermissionIntent = MutableStateFlow<PendingIntent?>(null)
+    val pendingWritePermissionIntent: StateFlow<PendingIntent?> = _pendingWritePermissionIntent.asStateFlow()
 
     private val _allSongs = MutableStateFlow<List<Song>>(emptyList())
     private val _isScanning = MutableStateFlow(false)
@@ -165,6 +187,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val downloadHistoryCount: StateFlow<Int> = userDataFlow
         .map { it.downloadHistory.size }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    val deviceEqProfiles: StateFlow<Map<String, DeviceEqProfile>> = userDataFlow
+        .map { it.deviceEqProfiles }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    val syncedYouTubePlaylists: StateFlow<List<SyncedYouTubePlaylist>> = userDataFlow
+        .map { it.syncedYouTubePlaylists }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val playCounts: StateFlow<Map<Long, Int>> = userDataFlow
+        .map { it.playCounts }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     val allDeviceFolders: StateFlow<List<MusicFolder>> = _allSongs
         .map { rawSongs ->
@@ -311,6 +345,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LibraryUiState())
 
+    val listeningStatsSummary: StateFlow<ListeningStatsSummary> = combine(
+        libraryState,
+        userDataFlow
+    ) { lib, userData ->
+        buildListeningStatsSummary(
+            allSongs = lib.allSongs,
+            playCounts = userData.playCounts,
+            totalListeningMs = userData.totalListeningMs,
+            dailyListeningMs = userData.dailyListeningMs,
+            artistListeningMs = userData.artistListeningMs
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ListeningStatsSummary())
+
     private val externalSongsMap = mutableMapOf<String, Song>()
 
     private val playerListener = object : Player.Listener {
@@ -355,9 +402,45 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     init {
         restoreSavedEq()
         observeUserSettingsAndHistory()
+        observeAudioOutputDeviceChanges()
         connectController()
         startProgressTicker()
         setupDownloadImportBridge()
+    }
+
+    private fun observeAudioOutputDeviceChanges() {
+        viewModelScope.launch {
+            var previousDevice: AudioOutputDevice? = null
+            outputMonitor.outputDevice.collect { device ->
+                val prev = previousDevice
+                previousDevice = device
+                val userData = userDataFlow.value
+
+                if (userData.appSettings.autoSwitchDeviceEq) {
+                    val linkedProfile = userData.deviceEqProfiles[device.deviceKey]
+                    if (linkedProfile != null) {
+                        audioFx.applyDeviceEqProfile(linkedProfile)
+                        schedulePersistEq()
+                        if (prev != null && prev.deviceKey != device.deviceKey) {
+                            showToast("Perfil EQ aplicado: ${device.name}")
+                        }
+                    }
+                }
+
+                if (prev != null &&
+                    !prev.isExternalHeadsetOrDevice &&
+                    device.isExternalHeadsetOrDevice &&
+                    userData.appSettings.resumeOnHeadsetConnect
+                ) {
+                    val controller = mediaController
+                    if (controller != null && !controller.isPlaying && controller.mediaItemCount > 0) {
+                        controller.volume = 1.0f
+                        controller.play()
+                        showToast("Reanudando en ${device.name}")
+                    }
+                }
+            }
+        }
     }
 
     private fun observeUserSettingsAndHistory() {
@@ -373,8 +456,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val currentId = _playback.value.currentSong?.id
                 if (currentId != null) {
                     val savedOffset = data.lyricsOffsetsMs[currentId] ?: 0L
-                    if (_playback.value.lyricsOffsetMs != savedOffset) {
-                        _playback.update { it.copy(lyricsOffsetMs = savedOffset) }
+                    val savedBookmarks = data.songBookmarks[currentId].orEmpty()
+                    if (_playback.value.lyricsOffsetMs != savedOffset ||
+                        _playback.value.bookmarks != savedBookmarks
+                    ) {
+                        _playback.update {
+                            it.copy(lyricsOffsetMs = savedOffset, bookmarks = savedBookmarks)
+                        }
                     }
                 }
             }
@@ -436,13 +524,43 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun startProgressTicker() {
         viewModelScope.launch {
+            var lastTickWallMs = System.currentTimeMillis()
+            var accumulatedListeningMs = 0L
+            val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+
             while (isActive) {
+                val nowWallMs = System.currentTimeMillis()
+                val elapsedWallMs = (nowWallMs - lastTickWallMs).coerceIn(0L, 1_500L)
+                lastTickWallMs = nowWallMs
+
                 val controller = mediaController
                 if (controller != null && controller.mediaItemCount > 0) {
                     val pos = controller.currentPosition.coerceAtLeast(0L)
                     val dur = controller.duration.takeIf { it > 0L }
                         ?: _playback.value.currentSong?.durationMs
                         ?: 0L
+
+                    // Track real listening duration for "Tu Resumen Musical"
+                    if (controller.isPlaying && _playback.value.currentSong != null) {
+                        accumulatedListeningMs += elapsedWallMs
+                        if (accumulatedListeningMs >= 15_000L) {
+                            val chunk = accumulatedListeningMs
+                            accumulatedListeningMs = 0L
+                            val dayKey = dayFmt.format(Date(nowWallMs))
+                            val artist = _playback.value.currentSong?.artist
+                            viewModelScope.launch {
+                                userStore.recordListeningProgress(chunk, dayKey, artist)
+                            }
+                        }
+                    } else if (accumulatedListeningMs >= 2_000L) {
+                        val chunk = accumulatedListeningMs
+                        accumulatedListeningMs = 0L
+                        val dayKey = dayFmt.format(Date(nowWallMs))
+                        val artist = _playback.value.currentSong?.artist
+                        viewModelScope.launch {
+                            userStore.recordListeningProgress(chunk, dayKey, artist)
+                        }
+                    }
 
                     // A-B Loop enforcement
                     val loopA = _playback.value.abLoopStartMs
@@ -451,21 +569,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         controller.seekTo(loopA)
                     }
 
-                    // Smooth Crossfade envelope when enabled
-                    val cfSec = audioFx.state.value.crossfadeSeconds
-                    if (cfSec > 0 && controller.isPlaying && dur > 20_000L && loopA == null && controller.repeatMode != Player.REPEAT_MODE_ONE) {
-                        val cfMs = cfSec * 1000L
-                        val remaining = dur - pos
-                        val targetVol = when {
-                            remaining in 1L..cfMs -> (remaining.toFloat() / cfMs.toFloat()).coerceIn(0.06f, 1f)
-                            pos in 0L..(cfMs / 2L) -> (0.2f + 0.8f * (pos.toFloat() / (cfMs / 2f))).coerceIn(0.2f, 1f)
-                            else -> 1.0f
+                    // Smooth Crossfade envelope when enabled (unless Sleep Timer is actively fading out)
+                    if (!sleepTimerFadingOut) {
+                        val cfSec = audioFx.state.value.crossfadeSeconds
+                        if (cfSec > 0 && controller.isPlaying && dur > 20_000L && loopA == null && controller.repeatMode != Player.REPEAT_MODE_ONE) {
+                            val cfMs = cfSec * 1000L
+                            val remaining = dur - pos
+                            val targetVol = when {
+                                remaining in 1L..cfMs -> (remaining.toFloat() / cfMs.toFloat()).coerceIn(0.06f, 1f)
+                                pos in 0L..(cfMs / 2L) -> (0.2f + 0.8f * (pos.toFloat() / (cfMs / 2f))).coerceIn(0.2f, 1f)
+                                else -> 1.0f
+                            }
+                            if (kotlin.math.abs(controller.volume - targetVol) > 0.02f) {
+                                controller.volume = targetVol
+                            }
+                        } else if (controller.volume < 0.99f) {
+                            controller.volume = 1.0f
                         }
-                        if (kotlin.math.abs(controller.volume - targetVol) > 0.02f) {
-                            controller.volume = targetVol
-                        }
-                    } else if (controller.volume < 0.99f) {
-                        controller.volume = 1.0f
                     }
 
                     _playback.update { state ->
@@ -801,6 +921,56 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun moveSongInPlaylist(playlistId: String, fromIndex: Int, toIndex: Int) {
+        viewModelScope.launch {
+            userStore.moveSongInPlaylist(playlistId, fromIndex, toIndex)
+        }
+    }
+
+    fun saveCurrentQueueAsPlaylist(name: String) {
+        val songIds = _playback.value.queue.map { it.id }.filter { it > 0L }
+        if (songIds.isEmpty()) return
+        viewModelScope.launch {
+            userStore.createPlaylistWithSongs(name, songIds)
+            showToast("Cola guardada como \"$name\"")
+        }
+    }
+
+    fun savePlaylistCustomCover(playlistId: String, imageUri: Uri) {
+        viewModelScope.launch {
+            val savedPath = withContext(Dispatchers.IO) {
+                cropAndSaveSquareCover(imageUri, "playlist_$playlistId.jpg")
+            }
+            if (savedPath != null) {
+                userStore.setPlaylistCustomCover(playlistId, savedPath)
+                showToast("Portada de lista actualizada")
+            } else {
+                showToast("No se pudo cargar la imagen")
+            }
+        }
+    }
+
+    // Per-Device Auto-EQ Profiles
+    fun saveDeviceEqProfileForCurrentOutput() {
+        val device = outputDevice.value
+        val profile = audioFx.state.value.toDeviceEqProfile(
+            deviceKey = device.deviceKey,
+            deviceName = device.name
+        )
+        viewModelScope.launch {
+            userStore.saveDeviceEqProfile(profile)
+            showToast("Perfil EQ vinculado a ${device.name}")
+        }
+    }
+
+    fun removeDeviceEqProfileForCurrentOutput() {
+        val device = outputDevice.value
+        viewModelScope.launch {
+            userStore.removeDeviceEqProfile(device.deviceKey)
+            showToast("Perfil EQ desvinculado de ${device.name}")
+        }
+    }
+
     // Studio Pro Equalizer controls
     fun setEqualizerEnabled(enabled: Boolean) {
         audioFx.setEnabled(enabled)
@@ -911,6 +1081,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     // Sleep timer
     fun setSleepTimerMinutes(minutes: Int) {
         sleepTimerJob?.cancel()
+        sleepTimerFadingOut = false
+        mediaController?.volume = 1.0f
         val totalMs = minutes * 60_000L
         val endTime = System.currentTimeMillis() + totalMs
         _playback.update {
@@ -923,18 +1095,26 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 _playback.update {
                     it.copy(sleepTimer = SleepTimerState(active = left > 0L, endOfTrack = false, remainingMs = left))
                 }
+                if (appSettings.value.smoothSleepFadeOut && left in 1L..8_000L) {
+                    sleepTimerFadingOut = true
+                    mediaController?.volume = (left.toFloat() / 8_000f).coerceIn(0.05f, 1.0f)
+                }
                 if (left <= 0L) {
+                    sleepTimerFadingOut = false
                     mediaController?.pause()
+                    mediaController?.volume = 1.0f
                     showToast("Reproducción pausada por temporizador")
                     break
                 }
-                delay(1000L)
+                delay(250L)
             }
         }
     }
 
     fun setSleepTimerEndOfTrack() {
         sleepTimerJob?.cancel()
+        sleepTimerFadingOut = false
+        mediaController?.volume = 1.0f
         _playback.update {
             it.copy(sleepTimer = SleepTimerState(active = true, endOfTrack = true, remainingMs = 0L))
         }
@@ -943,6 +1123,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun cancelSleepTimer() {
         sleepTimerJob?.cancel()
+        sleepTimerFadingOut = false
+        mediaController?.volume = 1.0f
         _playback.update { it.copy(sleepTimer = SleepTimerState()) }
     }
 
@@ -968,6 +1150,100 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun analyzeYouTubeUrl(rawUrl: String, forcePlaylist: Boolean? = null) {
         downloadManager.analyzeOrSearch(rawUrl, forcePlaylist)
+    }
+
+    fun setDownloadSearchMode(mode: DownloadSearchMode) {
+        downloadManager.setSearchMode(mode)
+        val query = _downloadUrlInput.value.trim()
+        if (query.isNotEmpty() && YouTubeUrlParser.parseYouTubeLink(query) == null) {
+            downloadManager.analyzeOrSearch(query)
+        }
+    }
+
+    fun openCatalogAlbumForDownload(album: CatalogAlbumItem) {
+        downloadManager.openCatalogAlbum(album)
+    }
+
+    fun openCatalogArtistForDownload(artist: CatalogArtistItem) {
+        downloadManager.openCatalogArtist(artist)
+    }
+
+    fun closeCatalogArtistProfile() {
+        downloadManager.closeArtistProfile()
+    }
+
+    fun downloadBatchCatalogTracks(tracks: List<YouTubeTrackCandidate>, groupLabel: String?) {
+        val selected = tracks.map { it.copy(selected = true) }
+        val count = downloadManager.enqueueCandidates(
+            tracks = selected,
+            quality = downloadManager.state.value.selectedQuality,
+            playlistName = groupLabel,
+            autoPlaylistId = null,
+            clearPreviewAfter = false
+        )
+        if (count > 0) {
+            showToast("Descargando $count canciones de estudio en MP3...")
+        }
+    }
+
+    fun searchInYouTubeDownloads(query: String) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return
+        _downloadUrlInput.value = clean
+        _openDownloadsTabSignal.value = System.currentTimeMillis()
+        downloadManager.analyzeOrSearch(clean)
+    }
+
+    fun saveCurrentPreviewForSync() {
+        val preview = downloadManager.state.value.preview ?: return
+        if (!preview.isPlaylist) return
+        val title = preview.playlistTitle?.takeIf { it.isNotBlank() } ?: "Playlist sincronizada"
+        viewModelScope.launch {
+            val existingAuraPl = userDataFlow.value.playlists.firstOrNull {
+                it.name.equals(title, ignoreCase = true)
+            }
+            val linkedId = existingAuraPl?.id ?: userStore.createPlaylist(title)
+            val saved = SyncedYouTubePlaylist(
+                id = UUID.randomUUID().toString(),
+                title = title,
+                sourceUrl = preview.sourceUrl,
+                linkedAuraPlaylistId = linkedId,
+                lastSyncedAtMs = System.currentTimeMillis(),
+                lastKnownTrackCount = preview.tracks.size
+            )
+            userStore.upsertSyncedYouTubePlaylist(saved)
+            showToast("Playlist guardada para sincronizar nuevas canciones")
+        }
+    }
+
+    fun syncSavedYouTubePlaylist(savedPlaylist: SyncedYouTubePlaylist) {
+        downloadManager.syncSavedPlaylist(savedPlaylist) { queued, totalCount, resolvedTitle, err ->
+            viewModelScope.launch {
+                if (err != null) {
+                    showToast(err)
+                } else {
+                    userStore.upsertSyncedYouTubePlaylist(
+                        savedPlaylist.copy(
+                            title = resolvedTitle,
+                            lastSyncedAtMs = System.currentTimeMillis(),
+                            lastKnownTrackCount = if (totalCount > 0) totalCount else savedPlaylist.lastKnownTrackCount
+                        )
+                    )
+                    if (queued > 0) {
+                        showToast("Descargando $queued canciones nuevas de \"$resolvedTitle\"")
+                    } else {
+                        showToast("\"$resolvedTitle\" ya está al día (sin canciones nuevas)")
+                    }
+                }
+            }
+        }
+    }
+
+    fun removeSyncedYouTubePlaylist(id: String) {
+        viewModelScope.launch {
+            userStore.removeSyncedYouTubePlaylist(id)
+            showToast("Playlist quitada de sincronización")
+        }
     }
 
     fun downloadSearchTrack(track: YouTubeTrackCandidate) {
@@ -1085,6 +1361,34 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun setAutoSwitchDeviceEq(enabled: Boolean) {
+        viewModelScope.launch {
+            userStore.updateAppSettings { it.copy(autoSwitchDeviceEq = enabled) }
+            showToast(
+                if (enabled) "EQ automático por dispositivo activado"
+                else "EQ automático por dispositivo desactivado"
+            )
+        }
+    }
+
+    fun setResumeOnHeadsetConnect(enabled: Boolean) {
+        viewModelScope.launch {
+            userStore.updateAppSettings { it.copy(resumeOnHeadsetConnect = enabled) }
+        }
+    }
+
+    fun setSmoothSleepFadeOut(enabled: Boolean) {
+        viewModelScope.launch {
+            userStore.updateAppSettings { it.copy(smoothSleepFadeOut = enabled) }
+        }
+    }
+
+    fun setSwipeRowGestures(enabled: Boolean) {
+        viewModelScope.launch {
+            userStore.updateAppSettings { it.copy(swipeRowGesturesEnabled = enabled) }
+        }
+    }
+
     fun setDefaultMp3Quality(quality: Mp3Quality) {
         downloadManager.setQuality(quality)
         viewModelScope.launch {
@@ -1179,7 +1483,47 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // Tag Editor & Delete Song
+    // Bookmarks (Song Moments)
+    fun addBookmarkForCurrentSong(positionMs: Long, label: String) {
+        val song = _playback.value.currentSong ?: return
+        if (song.id <= 0L) return
+        viewModelScope.launch {
+            userStore.addSongBookmark(song.id, positionMs, label)
+            showToast("Momento guardado en ${formatDurationMs(positionMs)}")
+        }
+    }
+
+    fun removeBookmarkForCurrentSong(bookmarkId: String) {
+        val song = _playback.value.currentSong ?: return
+        if (song.id <= 0L) return
+        viewModelScope.launch {
+            userStore.removeSongBookmark(song.id, bookmarkId)
+        }
+    }
+
+    // Manual Lyrics Editor (.lrc + embedded ID3 USLT when MP3)
+    fun saveManualLyrics(song: Song, rawLyrics: String, languageCode: String) {
+        viewModelScope.launch {
+            val reloaded = repository.saveManualLyricsForSong(song, rawLyrics, languageCode)
+            if (_playback.value.currentSong?.id == song.id) {
+                _playback.update { it.copy(lyrics = reloaded) }
+            }
+            if (song.isMp3 && song.contentUri.isNotBlank() && rawLyrics.isNotBlank()) {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        AudioFileTagTools.writeMp3TagsToUri(
+                            app,
+                            Uri.parse(song.contentUri),
+                            EmbeddedTagUpdate(lyricsText = rawLyrics.trim())
+                        )
+                    }
+                }
+            }
+            showToast(if (rawLyrics.isBlank()) "Letra eliminada" else "Letra guardada")
+        }
+    }
+
+    // Tag Editor & Delete Song (writes both app state + real ID3v2.3 MP3 tags)
     fun saveSongTagEdits(song: Song, title: String, artist: String, album: String, year: Int?) {
         viewModelScope.launch {
             val existingOverride = userDataFlow.value.songMetadataOverrides[song.id]
@@ -1193,8 +1537,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     customCoverPath = existingOverride?.customCoverPath
                 )
             )
-            // Best-effort MediaStore metadata update for files owned by Aura Music
-            withContext(Dispatchers.IO) {
+            val embeddedUpdate = EmbeddedTagUpdate(
+                title = title,
+                artist = artist,
+                album = album,
+                year = year
+            )
+            val wroteToFile = withContext(Dispatchers.IO) {
                 runCatching {
                     if (song.contentUri.isNotBlank()) {
                         val values = ContentValues().apply {
@@ -1206,41 +1555,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         app.contentResolver.update(Uri.parse(song.contentUri), values, null, null)
                     }
                 }
+                if (song.isMp3 && song.contentUri.isNotBlank()) {
+                    tryWriteEmbeddedMp3Tags(Uri.parse(song.contentUri), embeddedUpdate)
+                } else {
+                    false
+                }
             }
             delay(80L)
             syncFromController()
-            showToast("Información actualizada")
+            showToast(if (wroteToFile) "Etiquetas ID3 del archivo actualizadas" else "Información actualizada")
         }
     }
 
     fun saveSongCustomCover(song: Song, imageUri: Uri) {
         viewModelScope.launch {
             val savedPath = withContext(Dispatchers.IO) {
-                runCatching {
-                    val coversDir = File(app.filesDir, "covers").apply { mkdirs() }
-                    val destFile = File(coversDir, "song_${song.id}.jpg")
-                    val decoded = app.contentResolver.openInputStream(imageUri)?.use { input ->
-                        BitmapFactory.decodeStream(input)
-                    } ?: return@runCatching null
-
-                    // Center-crop to crisp 1:1 square up to 720px
-                    val side = minOf(decoded.width, decoded.height)
-                    val x = (decoded.width - side) / 2
-                    val y = (decoded.height - side) / 2
-                    val square = Bitmap.createBitmap(decoded, x, y, side, side)
-                    val finalBmp = if (side > 720) {
-                        Bitmap.createScaledBitmap(square, 720, 720, true)
-                    } else {
-                        square
-                    }
-                    FileOutputStream(destFile).use { out ->
-                        finalBmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
-                    }
-                    if (finalBmp !== square) finalBmp.recycle()
-                    if (square !== decoded) square.recycle()
-                    decoded.recycle()
-                    destFile.absolutePath
-                }.getOrNull()
+                cropAndSaveSquareCover(imageUri, "song_${song.id}.jpg")
             }
 
             if (savedPath != null) {
@@ -1249,11 +1579,83 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     song.id,
                     (existing ?: SongMetadataOverride()).copy(customCoverPath = savedPath)
                 )
+                if (song.isMp3 && song.contentUri.isNotBlank()) {
+                    withContext(Dispatchers.IO) {
+                        val jpegBytes = runCatching { File(savedPath).readBytes() }.getOrNull()
+                        if (jpegBytes != null && jpegBytes.isNotEmpty()) {
+                            tryWriteEmbeddedMp3Tags(
+                                Uri.parse(song.contentUri),
+                                EmbeddedTagUpdate(coverJpegBytes = jpegBytes)
+                            )
+                        }
+                    }
+                }
                 delay(80L)
                 syncFromController()
                 showToast("Portada actualizada")
             } else {
                 showToast("No se pudo cargar la imagen")
+            }
+        }
+    }
+
+    private fun cropAndSaveSquareCover(imageUri: Uri, destFileName: String): String? {
+        return runCatching {
+            val coversDir = File(app.filesDir, "covers").apply { mkdirs() }
+            val destFile = File(coversDir, destFileName)
+            val decoded = app.contentResolver.openInputStream(imageUri)?.use { input ->
+                BitmapFactory.decodeStream(input)
+            } ?: return@runCatching null
+
+            val side = minOf(decoded.width, decoded.height)
+            val x = (decoded.width - side) / 2
+            val y = (decoded.height - side) / 2
+            val square = Bitmap.createBitmap(decoded, x, y, side, side)
+            val finalBmp = if (side > 720) {
+                Bitmap.createScaledBitmap(square, 720, 720, true)
+            } else {
+                square
+            }
+            FileOutputStream(destFile).use { out ->
+                finalBmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            }
+            if (finalBmp !== square) finalBmp.recycle()
+            if (square !== decoded) square.recycle()
+            decoded.recycle()
+            destFile.absolutePath
+        }.getOrNull()
+    }
+
+    private fun tryWriteEmbeddedMp3Tags(uri: Uri, update: EmbeddedTagUpdate): Boolean {
+        return try {
+            AudioFileTagTools.writeMp3TagsToUri(app, uri, update)
+        } catch (_: SecurityException) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching {
+                    val pi = MediaStore.createWriteRequest(app.contentResolver, listOf(uri))
+                    pendingTagWritePayload = uri to update
+                    _pendingWritePermissionIntent.value = pi
+                }
+            }
+            false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun onWritePermissionResult(granted: Boolean) {
+        val pending = pendingTagWritePayload
+        pendingTagWritePayload = null
+        _pendingWritePermissionIntent.value = null
+        if (!granted || pending == null) return
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    AudioFileTagTools.writeMp3TagsToUri(app, pending.first, pending.second)
+                }.getOrDefault(false)
+            }
+            if (ok) {
+                showToast("Etiquetas ID3 guardadas en el archivo MP3")
             }
         }
     }
@@ -1396,7 +1798,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
         if (currentSong != null && currentSong.id != prevSongId) {
             val savedOffset = userDataFlow.value.lyricsOffsetsMs[currentSong.id] ?: 0L
-            _playback.update { it.copy(lyricsOffsetMs = savedOffset) }
+            val savedBookmarks = userDataFlow.value.songBookmarks[currentSong.id].orEmpty()
+            _playback.update { it.copy(lyricsOffsetMs = savedOffset, bookmarks = savedBookmarks) }
             updatePaletteForSong(currentSong)
             loadLyricsForSong(currentSong)
             loadTechInfoForSong(currentSong)

@@ -83,6 +83,16 @@ data class Song(
             }
         }
 
+    val isLosslessOrHiRes: Boolean
+        get() {
+            val badge = audioBadge
+            return badge.contains("HI-RES") || badge.contains("LOSSLESS")
+        }
+
+    val isMp3: Boolean
+        get() = mimeType.contains("mpeg", ignoreCase = true) ||
+            filePath.endsWith(".mp3", ignoreCase = true)
+
     val shortFormatLabel: String
         get() = audioBadge.substringBefore(" ")
 
@@ -138,7 +148,40 @@ data class UserPlaylist(
     val id: String,
     val name: String,
     val createdAtMs: Long,
-    val songIds: List<Long> = emptyList()
+    val songIds: List<Long> = emptyList(),
+    val customCoverPath: String? = null
+)
+
+@Serializable
+data class DeviceEqProfile(
+    val deviceKey: String,
+    val deviceName: String,
+    val enabled: Boolean = true,
+    val bandGainsDb: List<Float> = List(10) { 0f },
+    val preampDb: Float = 0f,
+    val bassShelfDb: Float = 0f,
+    val trebleShelfDb: Float = 0f,
+    val compressorModeName: String = "OFF",
+    val stereoWidth: Float = 0f,
+    val activePresetId: String = "FLAT"
+)
+
+@Serializable
+data class SyncedYouTubePlaylist(
+    val id: String,
+    val title: String,
+    val sourceUrl: String,
+    val linkedAuraPlaylistId: String? = null,
+    val lastSyncedAtMs: Long = 0L,
+    val lastKnownTrackCount: Int = 0
+)
+
+@Serializable
+data class SongBookmark(
+    val id: String,
+    val positionMs: Long,
+    val label: String,
+    val createdAtMs: Long = 0L
 )
 
 @Serializable
@@ -199,6 +242,10 @@ data class AppSettings(
     val preferredLyricsLanguage: String = "ES",
     val volumeNormalizationEnabled: Boolean = false,
     val keepScreenOnWhilePlaying: Boolean = false,
+    val autoSwitchDeviceEq: Boolean = true,
+    val resumeOnHeadsetConnect: Boolean = false,
+    val smoothSleepFadeOut: Boolean = true,
+    val swipeRowGesturesEnabled: Boolean = true,
     val excludedFolderPaths: Set<String> = emptySet()
 )
 
@@ -224,7 +271,13 @@ data class PersistedUserData(
     val appSettings: AppSettings = AppSettings(),
     val downloadHistory: List<PersistedDownloadRecord> = emptyList(),
     val lyricsOffsetsMs: Map<Long, Long> = emptyMap(),
-    val songMetadataOverrides: Map<Long, SongMetadataOverride> = emptyMap()
+    val songMetadataOverrides: Map<Long, SongMetadataOverride> = emptyMap(),
+    val deviceEqProfiles: Map<String, DeviceEqProfile> = emptyMap(),
+    val syncedYouTubePlaylists: List<SyncedYouTubePlaylist> = emptyList(),
+    val songBookmarks: Map<Long, List<SongBookmark>> = emptyMap(),
+    val totalListeningMs: Long = 0L,
+    val dailyListeningMs: Map<String, Long> = emptyMap(),
+    val artistListeningMs: Map<String, Long> = emptyMap()
 )
 
 enum class SortOption(val label: String) {

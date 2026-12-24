@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,6 +42,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.BluetoothAudio
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -92,6 +97,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
+import com.auramusic.player.data.model.SongBookmark
 import com.auramusic.player.data.model.TrackLyrics
 import com.auramusic.player.data.model.formatDurationMs
 import com.auramusic.player.playback.AudioOutputDevice
@@ -133,7 +139,12 @@ fun NowPlayingScreen(
     onOpenEqualizer: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenMoreOptions: () -> Unit,
+    onOpenBookmarks: () -> Unit,
+    onJumpToBookmarkMs: (Long) -> Unit,
+    onOpenAlbum: () -> Unit,
+    onOpenArtist: () -> Unit,
     onFetchLyrics: () -> Unit,
+    onEditLyrics: () -> Unit,
     onSelectLyricsLanguage: (String) -> Unit,
     onOpenFullScreenLyrics: () -> Unit
 ) {
@@ -265,7 +276,11 @@ fun NowPlayingScreen(
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = TextPrimary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onOpenAlbum)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
 
@@ -355,6 +370,7 @@ fun NowPlayingScreen(
                             lyricsOffsetMs = playback.lyricsOffsetMs,
                             onSeekTo = onSeekTo,
                             onFetchLyrics = onFetchLyrics,
+                            onEditLyrics = onEditLyrics,
                             onSelectLanguage = onSelectLyricsLanguage,
                             onExpandFullScreen = onOpenFullScreenLyrics
                         )
@@ -383,7 +399,10 @@ fun NowPlayingScreen(
                         style = MaterialTheme.typography.bodyLarge,
                         color = TextSecondary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onOpenArtist)
                     )
                     Spacer(Modifier.height(6.dp))
 
@@ -414,7 +433,20 @@ fun NowPlayingScreen(
                     }
                 }
 
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(6.dp))
+
+                IconButton(onClick = onOpenBookmarks) {
+                    Icon(
+                        imageVector = if (playback.bookmarks.isNotEmpty()) {
+                            Icons.Rounded.Bookmark
+                        } else {
+                            Icons.Rounded.BookmarkBorder
+                        },
+                        contentDescription = "Momentos guardados",
+                        tint = if (playback.bookmarks.isNotEmpty()) SpotifyGreen else TextSecondary,
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
 
                 IconButton(
                     onClick = {
@@ -462,6 +494,32 @@ fun NowPlayingScreen(
                     style = MaterialTheme.typography.labelMedium,
                     color = TextSecondary
                 )
+            }
+
+            if (playback.bookmarks.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(playback.bookmarks, key = { it.id }) { bm: SongBookmark ->
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.10f))
+                                .clickable { onJumpToBookmarkMs(bm.positionMs) }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${formatDurationMs(bm.positionMs)} • ${bm.label}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SpotifyGreen,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(Modifier.height(10.dp))
@@ -656,6 +714,7 @@ private fun LyricsPanel(
     lyricsOffsetMs: Long,
     onSeekTo: (Long) -> Unit,
     onFetchLyrics: () -> Unit,
+    onEditLyrics: () -> Unit,
     onSelectLanguage: (String) -> Unit,
     onExpandFullScreen: () -> Unit
 ) {
@@ -721,6 +780,16 @@ private fun LyricsPanel(
                         )
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Pegar o escribir letra manualmente",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = SpotifyGreen,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onEditLyrics)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                )
             }
         }
         return
@@ -776,16 +845,29 @@ private fun LyricsPanel(
                 }
             }
 
-            IconButton(
-                onClick = onExpandFullScreen,
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.OpenInFull,
-                    contentDescription = "Letras a pantalla completa",
-                    tint = TextSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onEditLyrics,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "Editar letra",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onExpandFullScreen,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.OpenInFull,
+                        contentDescription = "Letras a pantalla completa",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
 

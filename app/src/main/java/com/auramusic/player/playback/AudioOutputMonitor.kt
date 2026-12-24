@@ -15,7 +15,18 @@ data class AudioOutputDevice(
     val isWireless: Boolean = false,
     val isUsbDac: Boolean = false,
     val isWiredHeadset: Boolean = false
-)
+) {
+    val deviceKey: String
+        get() = when {
+            isUsbDac -> "USB:${name.trim().lowercase()}"
+            isWiredHeadset -> "WIRED"
+            isWireless -> "BT:${name.trim().lowercase()}"
+            else -> "SPEAKER"
+        }
+
+    val isExternalHeadsetOrDevice: Boolean
+        get() = isUsbDac || isWiredHeadset || isWireless
+}
 
 class AudioOutputMonitor(context: Context) {
 

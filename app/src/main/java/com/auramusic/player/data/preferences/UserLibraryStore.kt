@@ -8,11 +8,14 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.auramusic.player.data.model.AppSettings
 import com.auramusic.player.data.model.CustomEqPreset
+import com.auramusic.player.data.model.DeviceEqProfile
 import com.auramusic.player.data.model.PersistedDownloadRecord
 import com.auramusic.player.data.model.PersistedEqSettings
 import com.auramusic.player.data.model.PersistedUserData
+import com.auramusic.player.data.model.SongBookmark
 import com.auramusic.player.data.model.SongMetadataOverride
 import com.auramusic.player.data.model.SortOption
+import com.auramusic.player.data.model.SyncedYouTubePlaylist
 import com.auramusic.player.data.model.UserPlaylist
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -77,6 +80,13 @@ class UserLibraryStore(private val context: Context) {
     }
 
     suspend fun createPlaylist(name: String, initialSongId: Long? = null): String {
+        return createPlaylistWithSongs(
+            name = name,
+            songIds = if (initialSongId != null) listOf(initialSongId) else emptyList()
+        )
+    }
+
+    suspend fun createPlaylistWithSongs(name: String, songIds: List<Long>): String {
         val cleanName = name.trim().ifEmpty { "Nueva lista" }
         val newId = UUID.randomUUID().toString()
         update { state ->
@@ -84,11 +94,42 @@ class UserLibraryStore(private val context: Context) {
                 id = newId,
                 name = cleanName,
                 createdAtMs = System.currentTimeMillis(),
-                songIds = if (initialSongId != null) listOf(initialSongId) else emptyList()
+                songIds = songIds.distinct()
             )
             state.copy(playlists = listOf(playlist) + state.playlists)
         }
         return newId
+    }
+
+    suspend fun moveSongInPlaylist(playlistId: String, fromIndex: Int, toIndex: Int) {
+        update { state ->
+            state.copy(
+                playlists = state.playlists.map { pl ->
+                    if (pl.id == playlistId &&
+                        fromIndex in pl.songIds.indices &&
+                        toIndex in pl.songIds.indices &&
+                        fromIndex != toIndex
+                    ) {
+                        val mutable = pl.songIds.toMutableList()
+                        val moved = mutable.removeAt(fromIndex)
+                        mutable.add(toIndex, moved)
+                        pl.copy(songIds = mutable)
+                    } else {
+                        pl
+                    }
+                }
+            )
+        }
+    }
+
+    suspend fun setPlaylistCustomCover(playlistId: String, coverPath: String?) {
+        update { state ->
+            state.copy(
+                playlists = state.playlists.map { pl ->
+                    if (pl.id == playlistId) pl.copy(customCoverPath = coverPath) else pl
+                }
+            )
+        }
     }
 
     suspend fun renamePlaylist(playlistId: String, newName: String) {
@@ -236,7 +277,87 @@ class UserLibraryStore(private val context: Context) {
                     pl.copy(songIds = pl.songIds.filterNot { it == songId })
                 },
                 lyricsOffsetsMs = state.lyricsOffsetsMs - songId,
-                songMetadataOverrides = state.songMetadataOverrides - songId
+                songMetadataOverrides = state.songMetadataOverrides - songId,
+                songBookmarks = state.songBookmarks - songId
+            )
+        }
+    }
+
+    suspend fun saveDeviceEqProfile(profile: DeviceEqProfile) {
+        update { state ->
+            state.copy(deviceEqProfiles = state.deviceEqProfiles + (profile.deviceKey to profile))
+        }
+    }
+
+    suspend fun removeDeviceEqProfile(deviceKey: String) {
+        update { state ->
+            state.copy(deviceEqProfiles = state.deviceEqProfiles - deviceKey)
+        }
+    }
+
+    suspend fun upsertSyncedYouTubePlaylist(playlist: SyncedYouTubePlaylist) {
+        update { state ->
+            val filtered = state.syncedYouTubePlaylists.filterNot {
+                it.id == playlist.id || it.sourceUrl.equals(playlist.sourceUrl, ignoreCase = true)
+            }
+            state.copy(syncedYouTubePlaylists = listOf(playlist) + filtered)
+        }
+    }
+
+    suspend fun removeSyncedYouTubePlaylist(id: String) {
+        update { state ->
+            state.copy(syncedYouTubePlaylists = state.syncedYouTubePlaylists.filterNot { it.id == id })
+        }
+    }
+
+    suspend fun addSongBookmark(songId: Long, positionMs: Long, label: String) {
+        val cleanLabel = label.trim().ifEmpty { "Momento" }
+        val bookmark = SongBookmark(
+            id = UUID.randomUUID().toString(),
+            positionMs = positionMs.coerceAtLeast(0L),
+            label = cleanLabel,
+            createdAtMs = System.currentTimeMillis()
+        )
+        update { state ->
+            val existing = state.songBookmarks[songId].orEmpty()
+            val nextList = (existing + bookmark).sortedBy { it.positionMs }.take(40)
+            state.copy(songBookmarks = state.songBookmarks + (songId to nextList))
+        }
+    }
+
+    suspend fun removeSongBookmark(songId: Long, bookmarkId: String) {
+        update { state ->
+            val nextList = state.songBookmarks[songId].orEmpty().filterNot { it.id == bookmarkId }
+            val nextMap = if (nextList.isEmpty()) {
+                state.songBookmarks - songId
+            } else {
+                state.songBookmarks + (songId to nextList)
+            }
+            state.copy(songBookmarks = nextMap)
+        }
+    }
+
+    suspend fun recordListeningProgress(deltaMs: Long, dayKey: String, artistName: String?) {
+        if (deltaMs <= 0L || deltaMs > 60_000L) return
+        update { state ->
+            val nextTotal = state.totalListeningMs + deltaMs
+            val nextDaily = (state.dailyListeningMs + (dayKey to ((state.dailyListeningMs[dayKey] ?: 0L) + deltaMs)))
+                .entries
+                .sortedByDescending { it.key }
+                .take(90)
+                .associate { it.key to it.value }
+            val cleanArtist = artistName?.trim()?.takeIf {
+                it.isNotEmpty() && !it.equals("Artista desconocido", ignoreCase = true)
+            }
+            val nextArtist = if (cleanArtist != null) {
+                state.artistListeningMs + (cleanArtist to ((state.artistListeningMs[cleanArtist] ?: 0L) + deltaMs))
+            } else {
+                state.artistListeningMs
+            }
+            state.copy(
+                totalListeningMs = nextTotal,
+                dailyListeningMs = nextDaily,
+                artistListeningMs = nextArtist
             )
         }
     }

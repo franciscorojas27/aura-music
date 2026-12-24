@@ -79,7 +79,20 @@ import com.auramusic.player.ui.theme.TextSecondary
 import com.auramusic.player.ui.viewmodel.SleepTimerState
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.roundToInt
+
+const val PITCH_432_HZ_RATIO = 432f / 440f
+
+fun semitonesToPitchRatio(semitones: Int): Float {
+    return 2.0.pow(semitones / 12.0).toFloat().coerceIn(0.5f, 2.0f)
+}
+
+fun pitchRatioToNearestSemitones(pitch: Float): Int {
+    if (pitch <= 0f) return 0
+    return (12.0 * ln(pitch.toDouble()) / ln(2.0)).roundToInt()
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -285,6 +298,47 @@ fun SpeedAndPitchBottomSheet(
                 }
             }
 
+            Spacer(Modifier.height(12.dp))
+
+            // Creative & Audiophile Tuning Presets (432 Hz, Slowed, Nightcore, Voz)
+            Text(
+                text = "Modos de afinación y estilo",
+                style = MaterialTheme.typography.labelMedium,
+                color = TextSecondary
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val creativeModes = listOf(
+                    Triple("440 Hz", 1.0f, 1.0f),
+                    Triple("432 Hz", 1.0f, PITCH_432_HZ_RATIO),
+                    Triple("Slowed", 0.85f, 0.90f),
+                    Triple("Nightcore", 1.18f, 1.12f),
+                    Triple("Voz", 1.25f, 1.0f)
+                )
+                creativeModes.forEach { (label, sp, pt) ->
+                    val active = abs(speed - sp) < 0.015f && abs(pitch - pt) < 0.008f
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) SpotifyGreen else ObsidianElevated)
+                            .clickable { onApply(sp, pt) }
+                            .padding(vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (active) Color(0xFF0A0A0A) else TextPrimary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
             Spacer(Modifier.height(14.dp))
 
             // Quick Speed Chips
@@ -343,14 +397,50 @@ fun SpeedAndPitchBottomSheet(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Tono (Pitch)", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                Text(
-                    text = String.format(Locale.US, "%.2fx", pitch),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color.White
-                )
+                val approxSt = pitchRatioToNearestSemitones(pitch)
+                val pitchLabel = when {
+                    abs(pitch - PITCH_432_HZ_RATIO) < 0.005f -> "432 Hz (${String.format(Locale.US, "%.3fx", pitch)})"
+                    approxSt != 0 -> String.format(Locale.US, "%+d st (%.2fx)", approxSt, pitch)
+                    else -> String.format(Locale.US, "%.2fx", pitch)
+                }
+                Text("Tono (Pitch / Semitonos)", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(SurfacePill)
+                            .clickable {
+                                val nextSt = (approxSt - 1).coerceIn(-5, 4)
+                                onApply(speed, semitonesToPitchRatio(nextSt))
+                            }
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text("-1 st", style = MaterialTheme.typography.labelSmall, color = TextPrimary)
+                    }
+                    Text(
+                        text = pitchLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(SurfacePill)
+                            .clickable {
+                                val nextSt = (approxSt + 1).coerceIn(-5, 4)
+                                onApply(speed, semitonesToPitchRatio(nextSt))
+                            }
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text("+1 st", style = MaterialTheme.typography.labelSmall, color = TextPrimary)
+                    }
+                }
             }
             Slider(
                 value = pitch,
@@ -381,10 +471,12 @@ fun QueueBottomSheet(
     onMoveItem: (Int, Int) -> Unit,
     onRemoveIndex: (Int) -> Unit,
     onClearQueue: () -> Unit,
+    onSaveQueueAsPlaylist: ((String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val totalQueueMs = remember(queue) { queue.sumOf { it.durationMs } }
+    var showSaveDialog by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -415,6 +507,18 @@ fun QueueBottomSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
+                }
+                if (queue.isNotEmpty() && onSaveQueueAsPlaylist != null) {
+                    TextButton(onClick = { showSaveDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null,
+                            tint = TextPrimary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text("Guardar", color = TextPrimary)
+                    }
                 }
                 if (queue.size > 1) {
                     TextButton(onClick = onClearQueue) {
@@ -526,18 +630,29 @@ fun QueueBottomSheet(
             Spacer(Modifier.height(12.dp))
         }
     }
+
+    if (showSaveDialog && onSaveQueueAsPlaylist != null) {
+        CreatePlaylistDialog(
+            dialogTitle = "Guardar cola como lista",
+            confirmLabel = "Guardar",
+            onCreate = { name -> onSaveQueueAsPlaylist(name) },
+            onDismiss = { showSaveDialog = false }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SleepTimerBottomSheet(
     timerState: SleepTimerState,
+    smoothFadeEnabled: Boolean = true,
     onSelectMinutes: (Int) -> Unit,
     onSelectEndOfTrack: () -> Unit,
     onCancel: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var customMinutes by remember { mutableStateOf(25f) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -559,7 +674,16 @@ fun SleepTimerBottomSheet(
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(Modifier.width(10.dp))
-                Text("Temporizador", style = MaterialTheme.typography.titleLarge)
+                Column {
+                    Text("Temporizador", style = MaterialTheme.typography.titleLarge)
+                    if (smoothFadeEnabled) {
+                        Text(
+                            text = "Con fundido suave de volumen al terminar",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
             }
 
             if (timerState.active) {
@@ -582,6 +706,14 @@ fun SleepTimerBottomSheet(
                         color = SpotifyGreen,
                         modifier = Modifier.weight(1f)
                     )
+                    if (!timerState.endOfTrack) {
+                        TextButton(onClick = {
+                            val extraMins = ((timerState.remainingMs / 60_000L).toInt() + 10).coerceAtMost(240)
+                            onSelectMinutes(extraMins)
+                        }) {
+                            Text("+10m", color = SpotifyGreen)
+                        }
+                    }
                     TextButton(onClick = {
                         onCancel()
                         onDismiss()
@@ -622,6 +754,43 @@ fun SleepTimerBottomSheet(
             ) {
                 Text("Al terminar esta canción", style = MaterialTheme.typography.bodyLarge, color = SpotifyGreen)
             }
+
+            HorizontalDivider(color = DividerSubtle)
+            Spacer(Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Duración personalizada: ${customMinutes.roundToInt()} min",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextPrimary
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(SpotifyGreen)
+                        .clickable {
+                            onSelectMinutes(customMinutes.roundToInt())
+                            onDismiss()
+                        }
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text("Iniciar", style = MaterialTheme.typography.labelMedium, color = Color(0xFF0A0A0A))
+                }
+            }
+            Slider(
+                value = customMinutes,
+                onValueChange = { customMinutes = (it / 5f).roundToInt() * 5f },
+                valueRange = 5f..180f,
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = SpotifyGreen,
+                    inactiveTrackColor = SurfacePill
+                )
+            )
 
             Spacer(Modifier.height(16.dp))
         }

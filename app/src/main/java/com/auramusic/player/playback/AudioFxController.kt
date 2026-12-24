@@ -5,6 +5,7 @@ import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
 import android.media.audiofx.Virtualizer
 import com.auramusic.player.data.model.CustomEqPreset
+import com.auramusic.player.data.model.DeviceEqProfile
 import com.auramusic.player.data.model.PersistedEqSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -143,6 +144,21 @@ data class EqualizerUiState(
             activePresetId = activePresetId,
             skipSilence = skipSilence,
             customPresets = customPresets
+        )
+    }
+
+    fun toDeviceEqProfile(deviceKey: String, deviceName: String): DeviceEqProfile {
+        return DeviceEqProfile(
+            deviceKey = deviceKey,
+            deviceName = deviceName,
+            enabled = enabled,
+            bandGainsDb = bands.map { it.gainDb },
+            preampDb = preampDb,
+            bassShelfDb = bassShelfDb,
+            trebleShelfDb = trebleShelfDb,
+            compressorModeName = compressorMode.name,
+            stereoWidth = stereoWidth,
+            activePresetId = activePresetId
         )
     }
 }
@@ -525,6 +541,28 @@ class AudioFxController {
                 stereoWidth = 0f,
                 balanceLr = 0f,
                 bands = s.bands.map { it.copy(gainDb = 0f) }
+            )
+        }
+        syncActiveSlot()
+        applyAllParametersToHardware()
+    }
+
+    @Synchronized
+    fun applyDeviceEqProfile(profile: DeviceEqProfile) {
+        val compMode = runCatching { CompressorMode.valueOf(profile.compressorModeName) }
+            .getOrDefault(CompressorMode.OFF)
+        _state.update { s ->
+            s.copy(
+                enabled = profile.enabled,
+                activePresetId = profile.activePresetId,
+                preampDb = profile.preampDb.coerceIn(-12f, 12f),
+                bassShelfDb = profile.bassShelfDb.coerceIn(-6f, 9f),
+                trebleShelfDb = profile.trebleShelfDb.coerceIn(-6f, 9f),
+                compressorMode = compMode,
+                stereoWidth = profile.stereoWidth.coerceIn(0f, 1f),
+                bands = s.bands.mapIndexed { idx, band ->
+                    band.copy(gainDb = profile.bandGainsDb.getOrElse(idx) { 0f }.coerceIn(-12f, 12f))
+                }
             )
         }
         syncActiveSlot()

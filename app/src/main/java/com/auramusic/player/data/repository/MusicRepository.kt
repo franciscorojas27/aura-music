@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import com.auramusic.player.data.metadata.AudioFileTagTools
 import com.auramusic.player.data.model.AudioTechInfo
 import com.auramusic.player.data.model.LyricLine
 import com.auramusic.player.data.model.Song
@@ -325,13 +326,58 @@ class MusicRepository(private val context: Context) {
                 selectedLang = "EN"
                 langTracks.getValue("EN")
             }
-            else -> return@withContext null
+            else -> {
+                // 2) Fallback: read embedded lyrics directly inside MP3 (ID3 USLT) or FLAC (Vorbis LYRICS)
+                val embeddedRaw = AudioFileTagTools.extractEmbeddedLyrics(
+                    context = context,
+                    contentUri = song.contentUri,
+                    filePath = song.filePath
+                )
+                val embeddedParsed = embeddedRaw?.let { parseLrcContent(it) } ?: return@withContext null
+                selectedLang = "DEFAULT"
+                embeddedParsed
+            }
         }
 
         baseTrack.copy(
             languageTracks = langTracks,
             activeLanguage = selectedLang
         )
+    }
+
+    suspend fun saveManualLyricsForSong(
+        song: Song,
+        rawText: String,
+        languageCode: String = "DEFAULT"
+    ): TrackLyrics? = withContext(Dispatchers.IO) {
+        val internalDir = File(context.filesDir, "lyrics").apply { mkdirs() }
+        val clean = rawText.trim()
+        if (clean.isEmpty()) {
+            when (languageCode.uppercase(Locale.ROOT)) {
+                "ES" -> File(internalDir, "song_${song.id}.es.lrc").delete()
+                "EN" -> File(internalDir, "song_${song.id}.en.lrc").delete()
+                else -> {
+                    File(internalDir, "song_${song.id}.lrc").delete()
+                    File(internalDir, "song_${song.id}.es.lrc").delete()
+                    File(internalDir, "song_${song.id}.en.lrc").delete()
+                }
+            }
+            return@withContext loadLyricsForSong(song)
+        }
+
+        val targetFile = when (languageCode.uppercase(Locale.ROOT)) {
+            "ES" -> File(internalDir, "song_${song.id}.es.lrc")
+            "EN" -> File(internalDir, "song_${song.id}.en.lrc")
+            else -> File(internalDir, "song_${song.id}.lrc")
+        }
+        targetFile.writeText(clean, Charsets.UTF_8)
+        if (languageCode.equals("ES", ignoreCase = true) || languageCode.equals("EN", ignoreCase = true)) {
+            val primary = File(internalDir, "song_${song.id}.lrc")
+            if (!primary.exists()) {
+                primary.writeText(clean, Charsets.UTF_8)
+            }
+        }
+        loadLyricsForSong(song)
     }
 
     private fun readFirstParsedLrc(files: List<File>): TrackLyrics? {

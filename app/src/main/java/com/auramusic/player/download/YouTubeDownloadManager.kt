@@ -6,8 +6,11 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.os.Environment
 import android.provider.MediaStore
+import com.auramusic.player.data.metadata.AudioFileTagTools
+import com.auramusic.player.data.metadata.EmbeddedTagUpdate
 import com.auramusic.player.data.model.AppSettings
 import com.auramusic.player.data.model.PersistedDownloadRecord
+import com.auramusic.player.data.model.SyncedYouTubePlaylist
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -16,6 +19,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -214,6 +219,24 @@ class YouTubeDownloadManager(private val context: Context) {
         _state.update { it.copy(createPlaylistForBatch = enabled) }
     }
 
+    fun setSearchMode(mode: DownloadSearchMode) {
+        _state.update {
+            it.copy(
+                searchMode = mode,
+                analyzeError = null,
+                preview = null,
+                searchResults = emptyList(),
+                albumResults = emptyList(),
+                artistResults = emptyList(),
+                selectedArtistProfile = null
+            )
+        }
+    }
+
+    fun closeArtistProfile() {
+        _state.update { it.copy(selectedArtistProfile = null) }
+    }
+
     fun clearPreviewAndSearch() {
         analyzeJob?.cancel()
         runCatching { YoutubeDL.getInstance().destroyProcessById(ANALYZE_PROCESS_ID) }
@@ -223,7 +246,10 @@ class YouTubeDownloadManager(private val context: Context) {
                 isSearching = false,
                 analyzeError = null,
                 preview = null,
-                searchResults = emptyList()
+                searchResults = emptyList(),
+                albumResults = emptyList(),
+                artistResults = emptyList(),
+                selectedArtistProfile = null
             )
         }
     }
@@ -253,7 +279,7 @@ class YouTubeDownloadManager(private val context: Context) {
     }
 
     /**
-     * Accepts either a YouTube/YT Music URL or a plain search query (song/artist name).
+     * Accepts either a YouTube/YT Music URL or a search query (Songs, Official Albums, or Artists).
      */
     fun analyzeOrSearch(rawInput: String, forcePlaylist: Boolean? = null) {
         val trimmed = rawInput.trim()
@@ -263,11 +289,15 @@ class YouTubeDownloadManager(private val context: Context) {
         if (parsed != null) {
             analyzeParsedUrl(parsed, forcePlaylist)
         } else {
-            searchYouTubeSongs(trimmed)
+            when (_state.value.searchMode) {
+                DownloadSearchMode.SONGS -> searchStudioSongs(trimmed)
+                DownloadSearchMode.ALBUMS -> searchOfficialAlbums(trimmed)
+                DownloadSearchMode.ARTISTS -> searchOfficialArtists(trimmed)
+            }
         }
     }
 
-    private fun searchYouTubeSongs(query: String) {
+    private fun searchStudioSongs(query: String) {
         analyzeJob?.cancel()
         runCatching { YoutubeDL.getInstance().destroyProcessById(ANALYZE_PROCESS_ID) }
 
@@ -278,21 +308,159 @@ class YouTubeDownloadManager(private val context: Context) {
                     isAnalyzing = false,
                     analyzeError = null,
                     preview = null,
-                    searchResults = emptyList()
+                    searchResults = emptyList(),
+                    albumResults = emptyList(),
+                    artistResults = emptyList(),
+                    selectedArtistProfile = null
                 )
             }
             warmUpAsync()
 
-            val results = runCatching { YouTubeSearchFetcher.searchSongs(query, limit = 15) }
-                .getOrDefault(emptyList())
-                .map { markDuplicateStatus(it, unselectIfDuplicate = false) }
+            val merged = coroutineScope {
+                val catalogDef = async {
+                    runCatching { MusicCatalogResolver.searchCatalogSongs(query, limit = 14) }
+                        .getOrDefault(emptyList())
+                }
+                val ytAudioDef = async {
+                    runCatching {
+                        YouTubeSearchFetcher.searchSongs(query, limit = 10, preferStudioAudio = true)
+                    }.getOrDefault(emptyList())
+                }
+                val catalogTracks = catalogDef.await()
+                val ytTracks = ytAudioDef.await()
+
+                val seenKeys = catalogTracks
+                    .map { "${normalizeTitleKey(it.artist)}_${normalizeTitleKey(it.title)}" }
+                    .toMutableSet()
+
+                val uniqueYt = ytTracks.filter { yt ->
+                    val key = "${normalizeTitleKey(yt.artist)}_${normalizeTitleKey(yt.title)}"
+                    seenKeys.add(key)
+                }
+                (catalogTracks + uniqueYt).take(20)
+            }.map { markDuplicateStatus(it, unselectIfDuplicate = false) }
 
             _state.update { st ->
                 st.copy(
                     isSearching = false,
-                    searchResults = results,
-                    analyzeError = if (results.isEmpty()) "No se encontraron canciones para \"$query\"" else null
+                    searchResults = merged,
+                    analyzeError = if (merged.isEmpty()) "No se encontraron canciones para \"$query\"" else null
                 )
+            }
+        }
+    }
+
+    private fun searchOfficialAlbums(query: String) {
+        analyzeJob?.cancel()
+        analyzeJob = scope.launch {
+            _state.update {
+                it.copy(
+                    isSearching = true,
+                    isAnalyzing = false,
+                    analyzeError = null,
+                    preview = null,
+                    searchResults = emptyList(),
+                    albumResults = emptyList(),
+                    artistResults = emptyList(),
+                    selectedArtistProfile = null
+                )
+            }
+            warmUpAsync()
+            val albums = runCatching { MusicCatalogResolver.searchCatalogAlbums(query, limit = 18) }
+                .getOrDefault(emptyList())
+            _state.update {
+                it.copy(
+                    isSearching = false,
+                    albumResults = albums,
+                    analyzeError = if (albums.isEmpty()) "No se encontraron álbumes para \"$query\"" else null
+                )
+            }
+        }
+    }
+
+    private fun searchOfficialArtists(query: String) {
+        analyzeJob?.cancel()
+        analyzeJob = scope.launch {
+            _state.update {
+                it.copy(
+                    isSearching = true,
+                    isAnalyzing = false,
+                    analyzeError = null,
+                    preview = null,
+                    searchResults = emptyList(),
+                    albumResults = emptyList(),
+                    artistResults = emptyList(),
+                    selectedArtistProfile = null
+                )
+            }
+            warmUpAsync()
+            val artists = runCatching { MusicCatalogResolver.searchCatalogArtists(query, limit = 14) }
+                .getOrDefault(emptyList())
+            _state.update {
+                it.copy(
+                    isSearching = false,
+                    artistResults = artists,
+                    analyzeError = if (artists.isEmpty()) "No se encontraron artistas para \"$query\"" else null
+                )
+            }
+        }
+    }
+
+    fun openCatalogAlbum(album: CatalogAlbumItem) {
+        analyzeJob?.cancel()
+        analyzeJob = scope.launch {
+            _state.update {
+                it.copy(
+                    isAnalyzing = true,
+                    analyzeError = null,
+                    preview = null
+                )
+            }
+            warmUpAsync()
+            val albumPreview = runCatching { MusicCatalogResolver.lookupAlbumTracks(album) }.getOrNull()
+            if (albumPreview != null && albumPreview.tracks.isNotEmpty()) {
+                val annotated = annotatePreviewDuplicates(albumPreview)
+                _state.update {
+                    it.copy(
+                        isAnalyzing = false,
+                        createPlaylistForBatch = false, // Native album already groups cleanly in Álbumes tab
+                        preview = annotated
+                    )
+                }
+            } else {
+                _state.update {
+                    it.copy(
+                        isAnalyzing = false,
+                        analyzeError = "No se pudo cargar la lista de canciones del álbum"
+                    )
+                }
+            }
+        }
+    }
+
+    fun openCatalogArtist(artist: CatalogArtistItem) {
+        analyzeJob?.cancel()
+        analyzeJob = scope.launch {
+            _state.update {
+                it.copy(
+                    isSearching = true,
+                    analyzeError = null,
+                    preview = null
+                )
+            }
+            warmUpAsync()
+            val profile = runCatching { MusicCatalogResolver.lookupArtistProfile(artist) }.getOrNull()
+            if (profile != null) {
+                val annotatedProfile = profile.copy(
+                    topSongs = profile.topSongs.map { markDuplicateStatus(it, unselectIfDuplicate = false) }
+                )
+                _state.update {
+                    it.copy(isSearching = false, selectedArtistProfile = annotatedProfile)
+                }
+            } else {
+                _state.update {
+                    it.copy(isSearching = false, analyzeError = "No se pudo cargar la discografía de ${artist.name}")
+                }
             }
         }
     }
@@ -310,7 +478,10 @@ class YouTubeDownloadManager(private val context: Context) {
                     isSearching = false,
                     analyzeError = null,
                     preview = null,
-                    searchResults = emptyList()
+                    searchResults = emptyList(),
+                    albumResults = emptyList(),
+                    artistResults = emptyList(),
+                    selectedArtistProfile = null
                 )
             }
 
@@ -419,6 +590,10 @@ class YouTubeDownloadManager(private val context: Context) {
                 thumbnailUrl = track.thumbnailUrl,
                 videoUrl = track.videoUrl,
                 quality = quality,
+                albumName = track.albumName,
+                year = track.year,
+                trackNumber = track.trackNumber,
+                durationSec = track.durationSec,
                 playlistName = playlistName,
                 autoPlaylistId = autoPlaylistId,
                 status = DownloadStatus.QUEUED,
@@ -449,6 +624,101 @@ class YouTubeDownloadManager(private val context: Context) {
             autoPlaylistId = null,
             clearPreviewAfter = false
         )
+    }
+
+    /**
+     * Fetches a saved YouTube playlist and enqueues ONLY tracks not yet downloaded.
+     */
+    fun syncSavedPlaylist(
+        savedPlaylist: SyncedYouTubePlaylist,
+        onResult: (newQueued: Int, totalInPlaylist: Int, resolvedTitle: String, errorMsg: String?) -> Unit
+    ) {
+        if (_state.value.syncingPlaylistId != null) return
+        val parsed = YouTubeUrlParser.parseYouTubeLink(savedPlaylist.sourceUrl)
+        if (parsed == null) {
+            onResult(0, 0, savedPlaylist.title, "Enlace de playlist inválido")
+            return
+        }
+
+        scope.launch {
+            _state.update { it.copy(syncingPlaylistId = savedPlaylist.id) }
+            try {
+                warmUpAsync()
+                var preview = runCatching {
+                    fetchFastNativePreview(parsed, requestedPlaylist = true)
+                }.getOrNull()
+
+                if (preview == null || preview.tracks.isEmpty()) {
+                    if (!ensureInitialized()) {
+                        withContext(Dispatchers.Main) {
+                            onResult(0, 0, savedPlaylist.title, "No se pudo conectar para sincronizar")
+                        }
+                        return@launch
+                    }
+                    val request = YoutubeDLRequest(parsed.normalizedUrl).apply {
+                        addOption("--force-ipv4")
+                        addOption("--cache-dir", ytCacheDir.absolutePath)
+                        addOption("--socket-timeout", "15")
+                        addOption("--dump-single-json")
+                        addOption("--flat-playlist")
+                        addOption("--skip-download")
+                        addOption("--no-warnings")
+                        addOption("--ignore-errors")
+                        addOption("--yes-playlist")
+                        YouTubeCookieStore.getCookiesFileIfValid(context)?.let { cookieFile ->
+                            addOption("--cookies", cookieFile.absolutePath)
+                        }
+                    }
+                    val response = YoutubeDL.getInstance().execute(request, "sync_${savedPlaylist.id}")
+                    val out = response.out.orEmpty()
+                    val jsonStart = out.indexOf('{')
+                    if (jsonStart >= 0) {
+                        preview = YouTubeUrlParser.parseFlatJsonPreview(
+                            rawJson = out.substring(jsonStart),
+                            sourceUrl = parsed.normalizedUrl,
+                            parsedLink = parsed,
+                            requestedPlaylistMode = true
+                        )
+                    }
+                }
+
+                val resolvedPreview = preview
+                if (resolvedPreview == null || resolvedPreview.tracks.isEmpty()) {
+                    withContext(Dispatchers.Main) {
+                        onResult(0, 0, savedPlaylist.title, "No se encontraron canciones en la playlist")
+                    }
+                    return@launch
+                }
+
+                val annotated = annotatePreviewDuplicates(resolvedPreview)
+                val newTracks = annotated.tracks
+                    .filter { !it.alreadyDownloaded }
+                    .map { it.copy(selected = true) }
+
+                val resolvedTitle = annotated.playlistTitle?.takeIf { it.isNotBlank() } ?: savedPlaylist.title
+                val queued = if (newTracks.isNotEmpty()) {
+                    enqueueCandidates(
+                        tracks = newTracks,
+                        quality = _state.value.selectedQuality,
+                        playlistName = resolvedTitle,
+                        autoPlaylistId = savedPlaylist.linkedAuraPlaylistId,
+                        clearPreviewAfter = false
+                    )
+                } else {
+                    0
+                }
+
+                withContext(Dispatchers.Main) {
+                    onResult(queued, annotated.tracks.size, resolvedTitle, null)
+                }
+            } catch (err: Throwable) {
+                withContext(Dispatchers.Main) {
+                    onResult(0, 0, savedPlaylist.title, simplifyErrorMessage(err.localizedMessage))
+                }
+            } finally {
+                _state.update { it.copy(syncingPlaylistId = null) }
+            }
+        }
     }
 
     fun cancelTask(taskId: String) {
@@ -561,8 +831,33 @@ class YouTubeDownloadManager(private val context: Context) {
             val settings = currentSettings
             val cookieFile = YouTubeCookieStore.getCookiesFileIfValid(context)
 
+            // If this task came from Official Catalog (Songs / Albums / Artists), resolve pure studio-audio stream now
+            val activeTask = if (task.videoUrl.isBlank()) {
+                updateTask(task.taskId) {
+                    it.copy(
+                        status = DownloadStatus.DOWNLOADING,
+                        progress = 0.04f,
+                        statusText = "Localizando pista de estudio..."
+                    )
+                }
+                val resolved = YouTubeSearchFetcher.resolveBestStudioAudioVideo(
+                    title = task.title,
+                    artist = task.artist,
+                    album = task.albumName,
+                    targetDurationSec = task.durationSec
+                )
+                if (resolved != null) {
+                    task.copy(videoId = resolved.first, videoUrl = resolved.second)
+                } else {
+                    val queryFallback = "ytsearch1:${task.artist} - ${task.title} official audio"
+                    task.copy(videoUrl = queryFallback)
+                }
+            } else {
+                task
+            }
+
             val primaryRequest = buildDownloadRequest(
-                task = task,
+                task = activeTask,
                 outputTemplate = outputTemplate,
                 cookieFile = cookieFile,
                 includeSquareCrop = true,
@@ -571,7 +866,7 @@ class YouTubeDownloadManager(private val context: Context) {
             )
 
             try {
-                runYtDlpWithProgress(primaryRequest, task)
+                runYtDlpWithProgress(primaryRequest, activeTask)
             } catch (firstErr: Throwable) {
                 if (cancelledTaskIds.contains(task.taskId) || firstErr is CancellationException) {
                     throw firstErr
@@ -596,14 +891,14 @@ class YouTubeDownloadManager(private val context: Context) {
                     )
                 }
                 val fallbackRequest = buildDownloadRequest(
-                    task = task,
+                    task = activeTask,
                     outputTemplate = outputTemplate,
                     cookieFile = cookieFile,
                     includeSquareCrop = false,
                     fallbackPlayerClients = true,
                     fetchSubtitles = settings.autoDownloadLyrics
                 )
-                runYtDlpWithProgress(fallbackRequest, task)
+                runYtDlpWithProgress(fallbackRequest, activeTask)
             }
 
             if (cancelledTaskIds.remove(task.taskId)) {
@@ -613,7 +908,7 @@ class YouTubeDownloadManager(private val context: Context) {
                 return
             }
 
-            val mp3File = stagingDir.listFiles()
+            val rawMp3File = stagingDir.listFiles()
                 ?.filter { it.isFile && it.extension.equals("mp3", ignoreCase = true) && it.length() > 1024L }
                 ?.maxByOrNull { it.length() }
                 ?: error("No se generó el archivo MP3")
@@ -623,14 +918,15 @@ class YouTubeDownloadManager(private val context: Context) {
                     status = DownloadStatus.SAVING,
                     progress = 0.94f,
                     statusText = if (settings.autoDownloadLyrics) {
-                        "Guardando MP3 y buscando letra .lrc..."
+                        "Organizando álbum, artista y letra .lrc..."
                     } else {
-                        "Guardando MP3 en tu biblioteca..."
+                        "Organizando álbum y artista..."
                     }
                 )
             }
 
-            val savedMeta = saveMp3ToMediaStore(mp3File, task)
+            val finalMp3File = enrichMp3WithCleanCatalogTags(rawMp3File, stagingDir, activeTask)
+            val savedMeta = saveMp3ToMediaStore(finalMp3File.first, finalMp3File.second)
 
             var lyricsBadge: String? = null
             if (settings.autoDownloadLyrics) {
@@ -677,9 +973,19 @@ class YouTubeDownloadManager(private val context: Context) {
                     searchResults = st.searchResults.map { cand ->
                         if (cand.id == task.videoId) cand.copy(alreadyDownloaded = true) else cand
                     },
+                    selectedArtistProfile = st.selectedArtistProfile?.let { prof ->
+                        prof.copy(
+                            topSongs = prof.topSongs.map { cand ->
+                                if (cand.id == task.videoId) cand.copy(alreadyDownloaded = true) else cand
+                            }
+                        )
+                    },
                     tasks = st.tasks.map { t ->
                         if (t.taskId == task.taskId) {
                             t.copy(
+                                title = savedMeta.title,
+                                artist = savedMeta.artist,
+                                albumName = savedMeta.album,
                                 status = DownloadStatus.COMPLETED,
                                 progress = 1f,
                                 statusText = if (lyricsBadge != null) {
@@ -883,50 +1189,160 @@ class YouTubeDownloadManager(private val context: Context) {
         val prettyFolder: String,
         val title: String,
         val artist: String,
+        val album: String,
         val durationMs: Long
     )
 
-    private fun saveMp3ToMediaStore(mp3File: File, task: DownloadTask): SavedMp3Meta {
-        val resolver = context.contentResolver
-        val subfolder = task.playlistName
-            ?.takeIf { it.isNotBlank() }
-            ?.let { YouTubeUrlParser.sanitizeFileName(it, maxLength = 42) }
+    private data class EnrichedTrackMeta(
+        val title: String,
+        val artist: String,
+        val album: String,
+        val year: Int,
+        val trackNumber: Int,
+        val durationMs: Long
+    )
 
-        val relativePath = if (subfolder != null) {
-            "${Environment.DIRECTORY_MUSIC}/AuraMusic/$subfolder/"
-        } else {
-            "${Environment.DIRECTORY_MUSIC}/AuraMusic/"
-        }
-
-        val safeBaseName = YouTubeUrlParser.sanitizeFileName(task.title, maxLength = 85)
-        val displayName = "$safeBaseName.mp3"
-
-        var extractedDurationMs = 0L
-        var extractedTitle = task.title
-        var extractedArtist = task.artist
+    /**
+     * Strips "(Official Video)" / "- Topic" / "VEVO" noise, resolves official Album, Artist, Year,
+     * TrackNumber & 600x600 1:1 Album Artwork when available, and writes real ID3v2.3 frames into the MP3.
+     */
+    private suspend fun enrichMp3WithCleanCatalogTags(
+        rawMp3File: File,
+        stagingDir: File,
+        task: DownloadTask
+    ): Pair<File, EnrichedTrackMeta> {
+        var extractedDurationMs = task.durationSec * 1000L
         runCatching {
             val retriever = MediaMetadataRetriever()
             try {
-                retriever.setDataSource(mp3File.absolutePath)
+                retriever.setDataSource(rawMp3File.absolutePath)
                 retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                     ?.toLongOrNull()?.let { if (it > 0L) extractedDurationMs = it }
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-                    ?.takeIf { it.isNotBlank() }?.let { extractedTitle = it.trim() }
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-                    ?.takeIf { it.isNotBlank() }?.let { extractedArtist = it.trim() }
             } finally {
                 runCatching { retriever.release() }
             }
         }
 
+        val cleaned = LyricsFetcher.cleanTrackMetadata(task.title, task.artist)
+        var cleanTitle = cleaned.title.ifBlank { task.title }
+        var cleanArtist = cleaned.artist.ifBlank {
+            task.artist.replace(Regex("""\s*-\s*Topic$""", RegexOption.IGNORE_CASE), "").trim()
+                .ifBlank { "Artista desconocido" }
+        }
+        var cleanAlbum = task.albumName?.takeIf { it.isNotBlank() }
+        var cleanYear = task.year
+        var cleanTrackNum = task.trackNumber
+        var coverUrlToFetch: String? = if (!task.albumName.isNullOrBlank() && task.thumbnailUrl.contains("600x600")) {
+            task.thumbnailUrl
+        } else {
+            null
+        }
+
+        // If track came from a raw YouTube URL or search without official album info, match it in catalog
+        if (cleanAlbum.isNullOrBlank()) {
+            val catalogMatch = runCatching {
+                MusicCatalogResolver.matchSingleTrackMetadata(
+                    cleanTitle = cleanTitle,
+                    cleanArtist = cleanArtist,
+                    durationSec = extractedDurationMs / 1000L
+                )
+            }.getOrNull()
+
+            if (catalogMatch != null) {
+                cleanTitle = catalogMatch.title
+                cleanArtist = catalogMatch.artist
+                cleanAlbum = catalogMatch.album
+                if (catalogMatch.year > 0) cleanYear = catalogMatch.year
+                if (catalogMatch.trackNumber > 0) cleanTrackNum = catalogMatch.trackNumber
+                if (catalogMatch.artworkUrl.isNotBlank()) coverUrlToFetch = catalogMatch.artworkUrl
+            }
+        }
+
+        val resolvedAlbum = cleanAlbum
+            ?: task.playlistName?.takeIf { it.isNotBlank() }
+            ?: cleanTitle
+
+        val coverBytes = coverUrlToFetch?.let { url ->
+            runCatching { MusicCatalogResolver.downloadCoverBytes(url) }.getOrNull()
+        }
+
+        val taggedFile = File(stagingDir, "aura_tagged_final.mp3")
+        val wroteId3 = runCatching {
+            AudioFileTagTools.writeMp3TagsToFile(
+                sourceMp3 = rawMp3File,
+                destMp3 = taggedFile,
+                update = EmbeddedTagUpdate(
+                    title = cleanTitle,
+                    artist = cleanArtist,
+                    album = resolvedAlbum,
+                    year = cleanYear.takeIf { it > 0 },
+                    trackNumber = cleanTrackNum.takeIf { it > 0 },
+                    coverJpegBytes = coverBytes
+                )
+            )
+        }.getOrDefault(false)
+
+        val effectiveFile = if (wroteId3 && taggedFile.exists() && taggedFile.length() > 1024L) {
+            taggedFile
+        } else {
+            rawMp3File
+        }
+
+        return effectiveFile to EnrichedTrackMeta(
+            title = cleanTitle,
+            artist = cleanArtist,
+            album = resolvedAlbum,
+            year = cleanYear,
+            trackNumber = cleanTrackNum,
+            durationMs = extractedDurationMs
+        )
+    }
+
+    private fun saveMp3ToMediaStore(mp3File: File, meta: EnrichedTrackMeta): SavedMp3Meta {
+        val resolver = context.contentResolver
+        val safeArtistFolder = meta.artist
+            .takeIf { it.isNotBlank() && !it.equals("Artista desconocido", ignoreCase = true) }
+            ?.let { YouTubeUrlParser.sanitizeFileName(it, maxLength = 38) }
+        val safeAlbumFolder = meta.album
+            .takeIf { it.isNotBlank() }
+            ?.let { YouTubeUrlParser.sanitizeFileName(it, maxLength = 42) }
+
+        val subPath = when {
+            safeArtistFolder != null && safeAlbumFolder != null &&
+                !safeAlbumFolder.equals(meta.title, ignoreCase = true) -> "$safeArtistFolder/$safeAlbumFolder"
+            safeArtistFolder != null -> safeArtistFolder
+            safeAlbumFolder != null -> safeAlbumFolder
+            else -> null
+        }
+
+        val relativePath = if (subPath != null) {
+            "${Environment.DIRECTORY_MUSIC}/AuraMusic/$subPath/"
+        } else {
+            "${Environment.DIRECTORY_MUSIC}/AuraMusic/"
+        }
+
+        val trackPrefix = if (meta.trackNumber in 1..99 && !meta.album.equals(meta.title, ignoreCase = true)) {
+            String.format(Locale.US, "%02d - ", meta.trackNumber)
+        } else {
+            ""
+        }
+        val safeBaseName = YouTubeUrlParser.sanitizeFileName("$trackPrefix${meta.title}", maxLength = 85)
+        val displayName = "$safeBaseName.mp3"
+
         val values = ContentValues().apply {
             put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
-            put(MediaStore.Audio.Media.TITLE, extractedTitle)
-            put(MediaStore.Audio.Media.ARTIST, extractedArtist)
-            put(MediaStore.Audio.Media.ALBUM, task.playlistName ?: "Aura Descargas")
-            if (extractedDurationMs > 0L) {
-                put(MediaStore.Audio.Media.DURATION, extractedDurationMs)
+            put(MediaStore.Audio.Media.TITLE, meta.title)
+            put(MediaStore.Audio.Media.ARTIST, meta.artist)
+            put(MediaStore.Audio.Media.ALBUM, meta.album)
+            if (meta.year > 0) {
+                put(MediaStore.Audio.Media.YEAR, meta.year)
+            }
+            if (meta.trackNumber > 0) {
+                put(MediaStore.Audio.Media.TRACK, meta.trackNumber)
+            }
+            if (meta.durationMs > 0L) {
+                put(MediaStore.Audio.Media.DURATION, meta.durationMs)
             }
             put(MediaStore.Audio.Media.IS_MUSIC, 1)
             put(MediaStore.Audio.Media.RELATIVE_PATH, relativePath)
@@ -955,13 +1371,14 @@ class YouTubeDownloadManager(private val context: Context) {
         }
 
         val mediaId = ContentUris.parseId(insertedUri)
-        val prettyFolder = if (subfolder != null) "Música/AuraMusic/$subfolder" else "Música/AuraMusic"
+        val prettyFolder = if (subPath != null) "Música/AuraMusic/$subPath" else "Música/AuraMusic"
         return SavedMp3Meta(
             mediaId = mediaId,
             prettyFolder = prettyFolder,
-            title = extractedTitle,
-            artist = extractedArtist,
-            durationMs = extractedDurationMs
+            title = meta.title,
+            artist = meta.artist,
+            album = meta.album,
+            durationMs = meta.durationMs
         )
     }
 
