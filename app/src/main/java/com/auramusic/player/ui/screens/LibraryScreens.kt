@@ -259,34 +259,12 @@ fun SongsTab(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "AURA",
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 4.sp
-                                ),
-                                color = TextPrimary
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(AuraAccent)
-                            )
-                        }
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "${library.allSongs.size} PISTAS • ${library.albums.size} ÁLBUMES",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                letterSpacing = 0.8.sp
-                            ),
-                            color = TextSecondary
-                        )
-                    }
+                    Text(
+                        text = "Aura",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = TextPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
 
                     // Direct Studio EQ button with live active dot
                     IconButton(onClick = onOpenEqualizer) {

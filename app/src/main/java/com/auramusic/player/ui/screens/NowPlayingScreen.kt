@@ -8,6 +8,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -45,7 +46,6 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -81,9 +81,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -149,7 +153,6 @@ fun NowPlayingScreen(
     onOpenAlbum: () -> Unit,
     onOpenArtist: () -> Unit,
     onFetchLyrics: () -> Unit,
-    onEditLyrics: () -> Unit,
     onSelectLyricsLanguage: (String) -> Unit,
     onOpenFullScreenLyrics: () -> Unit
 ) {
@@ -186,25 +189,15 @@ fun NowPlayingScreen(
         else -> Icons.Rounded.Speaker
     }
 
-    // 100% opaque, smooth Spotify-style vertical tonal blend
-    val topColor = palette.deepBackdrop
-    val midColor = lerp(topColor, ObsidianBase, 0.58f)
+    // 100% opaque base + YouTube-style Ambient Mode color halo behind the song
+    val ambientPrimary = palette.ambientGlow
+    val ambientSecondary = palette.secondaryAmbientGlow
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .offset { IntOffset(0, dragOffsetY.value.roundToInt().coerceAtLeast(0)) }
             .background(ObsidianBase)
-            .background(
-                Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.0f to topColor,
-                        0.48f to midColor,
-                        0.85f to ObsidianBase,
-                        1.0f to ObsidianBase
-                    )
-                )
-            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -234,6 +227,38 @@ fun NowPlayingScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
+        // Atmospheric YouTube-style Ambient Mode color wash (softly diffuses around the cover onto opaque ObsidianBase)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        ambientPrimary.copy(alpha = 0.44f),
+                        ambientPrimary.copy(alpha = 0.18f),
+                        Color.Transparent
+                    ),
+                    center = Offset(w * 0.42f, h * 0.34f),
+                    radius = w * 0.92f
+                ),
+                radius = w * 0.92f,
+                center = Offset(w * 0.42f, h * 0.34f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        ambientSecondary.copy(alpha = 0.34f),
+                        ambientSecondary.copy(alpha = 0.12f),
+                        Color.Transparent
+                    ),
+                    center = Offset(w * 0.65f, h * 0.46f),
+                    radius = w * 0.85f
+                ),
+                radius = w * 0.85f,
+                center = Offset(w * 0.65f, h * 0.46f)
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -314,59 +339,78 @@ fun NowPlayingScreen(
                 ) { lyricsVisible ->
                     if (!lyricsVisible) {
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.95f)
-                                .aspectRatio(1f)
-                                .offset { IntOffset(artworkSwipeX.value.roundToInt(), 0) }
-                                .scale(artworkScale)
-                                .shadow(
-                                    elevation = 24.dp,
-                                    shape = RoundedCornerShape(12.dp),
-                                    ambientColor = Color.Black,
-                                    spotColor = Color.Black
-                                )
-                                .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
-                                .pointerInput(song.id) {
-                                    detectTapGestures(
-                                        onDoubleTap = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            onToggleFavorite()
-                                        }
-                                    )
-                                }
-                                .pointerInput(song.id) {
-                                    detectHorizontalDragGestures(
-                                        onHorizontalDrag = { _, dragAmount ->
-                                            val next = (artworkSwipeX.value + dragAmount).coerceIn(-220f, 220f)
-                                            scope.launch { artworkSwipeX.snapTo(next) }
-                                        },
-                                        onDragEnd = {
-                                            when {
-                                                artworkSwipeX.value < -110f -> {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    onSkipNext()
-                                                }
-                                                artworkSwipeX.value > 110f -> {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    onSkipPrevious()
-                                                }
-                                            }
-                                            scope.launch {
-                                                artworkSwipeX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
-                                            }
-                                        },
-                                        onDragCancel = {
-                                            scope.launch { artworkSwipeX.animateTo(0f) }
-                                        }
-                                    )
-                                }
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
                         ) {
+                            // YouTube Ambient Mode direct cover-art light bleed behind the album frame
                             SongArtwork(
                                 request = song.artworkRequest,
                                 seed = song.id,
-                                modifier = Modifier.fillMaxSize(),
-                                cornerRadius = 12.dp
+                                modifier = Modifier
+                                    .fillMaxWidth(0.96f)
+                                    .aspectRatio(1f)
+                                    .offset { IntOffset((artworkSwipeX.value * 0.5f).roundToInt(), 0) }
+                                    .scale(artworkScale * 1.12f)
+                                    .blur(radius = 68.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                                    .alpha(0.62f),
+                                cornerRadius = 24.dp
                             )
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.95f)
+                                    .aspectRatio(1f)
+                                    .offset { IntOffset(artworkSwipeX.value.roundToInt(), 0) }
+                                    .scale(artworkScale)
+                                    .shadow(
+                                        elevation = 24.dp,
+                                        shape = RoundedCornerShape(12.dp),
+                                        ambientColor = Color.Black,
+                                        spotColor = Color.Black
+                                    )
+                                    .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
+                                    .pointerInput(song.id) {
+                                        detectTapGestures(
+                                            onDoubleTap = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                onToggleFavorite()
+                                            }
+                                        )
+                                    }
+                                    .pointerInput(song.id) {
+                                        detectHorizontalDragGestures(
+                                            onHorizontalDrag = { _, dragAmount ->
+                                                val next = (artworkSwipeX.value + dragAmount).coerceIn(-220f, 220f)
+                                                scope.launch { artworkSwipeX.snapTo(next) }
+                                            },
+                                            onDragEnd = {
+                                                when {
+                                                    artworkSwipeX.value < -110f -> {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onSkipNext()
+                                                    }
+                                                    artworkSwipeX.value > 110f -> {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onSkipPrevious()
+                                                    }
+                                                }
+                                                scope.launch {
+                                                    artworkSwipeX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                                                }
+                                            },
+                                            onDragCancel = {
+                                                scope.launch { artworkSwipeX.animateTo(0f) }
+                                            }
+                                        )
+                                    }
+                            ) {
+                                SongArtwork(
+                                    request = song.artworkRequest,
+                                    seed = song.id,
+                                    modifier = Modifier.fillMaxSize(),
+                                    cornerRadius = 12.dp
+                                )
+                            }
                         }
                     } else {
                         LyricsPanel(
@@ -376,7 +420,6 @@ fun NowPlayingScreen(
                             lyricsOffsetMs = playback.lyricsOffsetMs,
                             onSeekTo = onSeekTo,
                             onFetchLyrics = onFetchLyrics,
-                            onEditLyrics = onEditLyrics,
                             onSelectLanguage = onSelectLyricsLanguage,
                             onExpandFullScreen = onOpenFullScreenLyrics
                         )
@@ -570,7 +613,7 @@ fun NowPlayingScreen(
                     modifier = Modifier
                         .size(66.dp)
                         .clip(CircleShape)
-                        .background(AuraIvory)
+                        .background(AuraAccent)
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onTogglePlayPause()
@@ -721,7 +764,6 @@ private fun LyricsPanel(
     lyricsOffsetMs: Long,
     onSeekTo: (Long) -> Unit,
     onFetchLyrics: () -> Unit,
-    onEditLyrics: () -> Unit,
     onSelectLanguage: (String) -> Unit,
     onExpandFullScreen: () -> Unit
 ) {
@@ -787,16 +829,6 @@ private fun LyricsPanel(
                         )
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "Pegar o escribir letra manualmente",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = AuraAccent,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onEditLyrics)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                )
             }
         }
         return
@@ -852,29 +884,16 @@ private fun LyricsPanel(
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onEditLyrics,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = "Editar letra",
-                        tint = TextSecondary,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-                IconButton(
-                    onClick = onExpandFullScreen,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.OpenInFull,
-                        contentDescription = "Letras a pantalla completa",
-                        tint = TextSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+            IconButton(
+                onClick = onExpandFullScreen,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.OpenInFull,
+                    contentDescription = "Letras a pantalla completa",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
 

@@ -1501,28 +1501,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // Manual Lyrics Editor (.lrc + embedded ID3 USLT when MP3)
-    fun saveManualLyrics(song: Song, rawLyrics: String, languageCode: String) {
-        viewModelScope.launch {
-            val reloaded = repository.saveManualLyricsForSong(song, rawLyrics, languageCode)
-            if (_playback.value.currentSong?.id == song.id) {
-                _playback.update { it.copy(lyrics = reloaded) }
-            }
-            if (song.isMp3 && song.contentUri.isNotBlank() && rawLyrics.isNotBlank()) {
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        AudioFileTagTools.writeMp3TagsToUri(
-                            app,
-                            Uri.parse(song.contentUri),
-                            EmbeddedTagUpdate(lyricsText = rawLyrics.trim())
-                        )
-                    }
-                }
-            }
-            showToast(if (rawLyrics.isBlank()) "Letra eliminada" else "Letra guardada")
-        }
-    }
-
     // Tag Editor & Delete Song (writes both app state + real ID3v2.3 MP3 tags)
     fun saveSongTagEdits(song: Song, title: String, artist: String, album: String, year: Int?) {
         viewModelScope.launch {

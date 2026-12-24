@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -67,7 +66,6 @@ fun FullScreenLyricsOverlay(
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onFetchLyrics: () -> Unit,
-    onEditLyrics: () -> Unit,
     onSelectLanguage: (String) -> Unit,
     onAdjustOffsetMs: (Long) -> Unit,
     onResetOffset: () -> Unit
@@ -129,14 +127,6 @@ fun FullScreenLyricsOverlay(
                         color = TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                IconButton(onClick = onEditLyrics) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = "Editar letra",
-                        tint = TextSecondary
                     )
                 }
 

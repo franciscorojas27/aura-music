@@ -9,6 +9,8 @@ import androidx.compose.ui.graphics.Color
 
 data class AuraPalette(
     val primaryAccent: Color = AuraIvory,
+    val ambientGlow: Color = Color(0xFF282A34),
+    val secondaryAmbientGlow: Color = Color(0xFF1F222B),
     val secondaryGlow: Color = Color(0xFF1D1D22),
     val deepBackdrop: Color = Color(0xFF1E2026)
 )

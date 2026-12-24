@@ -79,7 +79,6 @@ import com.auramusic.player.ui.screens.EmptyLibraryScreen
 import com.auramusic.player.ui.screens.FullScreenLyricsOverlay
 import com.auramusic.player.ui.screens.LibraryCollectionsTab
 import com.auramusic.player.ui.screens.ListeningStatsScreen
-import com.auramusic.player.ui.screens.LyricsEditorDialog
 import com.auramusic.player.ui.screens.NowPlayingScreen
 import com.auramusic.player.ui.screens.PermissionOnboardingScreen
 import com.auramusic.player.ui.screens.PlaylistPickerDialog
@@ -183,6 +182,16 @@ fun AuraApp(viewModel: PlayerViewModel) {
         animationSpec = tween(650),
         label = "palette_accent"
     )
+    val animatedAmbient by animateColorAsState(
+        targetValue = playback.palette.ambientGlow,
+        animationSpec = tween(700),
+        label = "palette_ambient"
+    )
+    val animatedSecondaryAmbient by animateColorAsState(
+        targetValue = playback.palette.secondaryAmbientGlow,
+        animationSpec = tween(700),
+        label = "palette_ambient_sec"
+    )
     val animatedSecondary by animateColorAsState(
         targetValue = playback.palette.secondaryGlow,
         animationSpec = tween(650),
@@ -195,6 +204,8 @@ fun AuraApp(viewModel: PlayerViewModel) {
     )
     val dynamicPalette = AuraPalette(
         primaryAccent = animatedAccent,
+        ambientGlow = animatedAmbient,
+        secondaryAmbientGlow = animatedSecondaryAmbient,
         secondaryGlow = animatedSecondary,
         deepBackdrop = animatedBackdrop
     )
@@ -239,7 +250,6 @@ fun AuraApp(viewModel: PlayerViewModel) {
 
     var pendingDeleteSongId by remember { mutableStateOf<Long?>(null) }
     var tagEditorSong by remember { mutableStateOf<Song?>(null) }
-    var lyricsEditorSong by remember { mutableStateOf<Song?>(null) }
     var coverPickerSong by remember { mutableStateOf<Song?>(null) }
     var coverPickerPlaylistId by remember { mutableStateOf<String?>(null) }
 
@@ -711,7 +721,6 @@ fun AuraApp(viewModel: PlayerViewModel) {
                             onOpenAlbum = { openAlbumForSong(current) },
                             onOpenArtist = { openArtistForSong(current.artist) },
                             onFetchLyrics = viewModel::fetchLyricsForCurrentSong,
-                            onEditLyrics = { lyricsEditorSong = current },
                             onSelectLyricsLanguage = viewModel::selectLyricsLanguage,
                             onOpenFullScreenLyrics = { fullScreenLyricsOpen = true }
                         )
@@ -730,7 +739,6 @@ fun AuraApp(viewModel: PlayerViewModel) {
                         onTogglePlayPause = viewModel::togglePlayPause,
                         onSeekTo = viewModel::seekTo,
                         onFetchLyrics = viewModel::fetchLyricsForCurrentSong,
-                        onEditLyrics = { playback.currentSong?.let { lyricsEditorSong = it } },
                         onSelectLanguage = viewModel::selectLyricsLanguage,
                         onAdjustOffsetMs = viewModel::adjustCurrentLyricsOffset,
                         onResetOffset = viewModel::resetCurrentLyricsOffset
@@ -879,7 +887,6 @@ fun AuraApp(viewModel: PlayerViewModel) {
                     onToggleFavorite = { viewModel.toggleFavorite(song.id) },
                     onAddToPlaylist = { playlistPickerSong = song },
                     onEditTags = { tagEditorSong = song },
-                    onEditLyrics = { lyricsEditorSong = song },
                     onGoToArtist = if (library.artists.any { it.name.equals(song.artist, ignoreCase = true) }) {
                         { openArtistForSong(song.artist) }
                     } else null,
@@ -1000,19 +1007,6 @@ fun AuraApp(viewModel: PlayerViewModel) {
                         viewModel.resetSongTagOverrides(latestSong)
                     },
                     onDismiss = { tagEditorSong = null }
-                )
-            }
-
-            lyricsEditorSong?.let { song ->
-                val activeLyrics = if (playback.currentSong?.id == song.id) playback.lyrics else null
-                LyricsEditorDialog(
-                    song = song,
-                    existingLyrics = activeLyrics,
-                    currentPositionMs = if (playback.currentSong?.id == song.id) playback.positionMs else 0L,
-                    onSave = { rawText, langCode ->
-                        viewModel.saveManualLyrics(song, rawText, langCode)
-                    },
-                    onDismiss = { lyricsEditorSong = null }
                 )
             }
         }

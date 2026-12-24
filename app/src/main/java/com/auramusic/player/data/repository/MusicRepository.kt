@@ -345,41 +345,6 @@ class MusicRepository(private val context: Context) {
         )
     }
 
-    suspend fun saveManualLyricsForSong(
-        song: Song,
-        rawText: String,
-        languageCode: String = "DEFAULT"
-    ): TrackLyrics? = withContext(Dispatchers.IO) {
-        val internalDir = File(context.filesDir, "lyrics").apply { mkdirs() }
-        val clean = rawText.trim()
-        if (clean.isEmpty()) {
-            when (languageCode.uppercase(Locale.ROOT)) {
-                "ES" -> File(internalDir, "song_${song.id}.es.lrc").delete()
-                "EN" -> File(internalDir, "song_${song.id}.en.lrc").delete()
-                else -> {
-                    File(internalDir, "song_${song.id}.lrc").delete()
-                    File(internalDir, "song_${song.id}.es.lrc").delete()
-                    File(internalDir, "song_${song.id}.en.lrc").delete()
-                }
-            }
-            return@withContext loadLyricsForSong(song)
-        }
-
-        val targetFile = when (languageCode.uppercase(Locale.ROOT)) {
-            "ES" -> File(internalDir, "song_${song.id}.es.lrc")
-            "EN" -> File(internalDir, "song_${song.id}.en.lrc")
-            else -> File(internalDir, "song_${song.id}.lrc")
-        }
-        targetFile.writeText(clean, Charsets.UTF_8)
-        if (languageCode.equals("ES", ignoreCase = true) || languageCode.equals("EN", ignoreCase = true)) {
-            val primary = File(internalDir, "song_${song.id}.lrc")
-            if (!primary.exists()) {
-                primary.writeText(clean, Charsets.UTF_8)
-            }
-        }
-        loadLyricsForSong(song)
-    }
-
     private fun readFirstParsedLrc(files: List<File>): TrackLyrics? {
         for (f in files) {
             val parsed = runCatching {

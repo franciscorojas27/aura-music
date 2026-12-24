@@ -10,11 +10,11 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 private val editorialFallbackBackdrops = listOf(
-    Color(0xFF20232A),
-    Color(0xFF272124),
-    Color(0xFF1F2726),
-    Color(0xFF27241F),
-    Color(0xFF22212B)
+    Color(0xFF222734),
+    Color(0xFF302328),
+    Color(0xFF1F2D2B),
+    Color(0xFF2E2920),
+    Color(0xFF262334)
 )
 
 fun deterministicFallbackPalette(seed: Long): AuraPalette {
@@ -22,6 +22,8 @@ fun deterministicFallbackPalette(seed: Long): AuraPalette {
     val base = editorialFallbackBackdrops[idx]
     return AuraPalette(
         primaryAccent = AuraIvory,
+        ambientGlow = base,
+        secondaryAmbientGlow = lerp(ObsidianBase, base, 0.7f),
         secondaryGlow = lerp(ObsidianSurface, base, 0.58f),
         deepBackdrop = base
     )
@@ -33,34 +35,48 @@ suspend fun extractAuraPalette(bitmap: Bitmap?, fallbackSeed: Long): AuraPalette
         runCatching {
             val palette = Palette.from(bitmap).maximumColorCount(24).generate()
 
-            val accentCandidates = listOfNotNull(
+            val candidates = listOfNotNull(
                 palette.vibrantSwatch,
                 palette.lightVibrantSwatch,
+                palette.darkVibrantSwatch,
                 palette.dominantSwatch,
                 palette.mutedSwatch,
-                palette.darkVibrantSwatch
+                palette.lightMutedSwatch
             )
-            if (accentCandidates.isEmpty()) {
+            if (candidates.isEmpty()) {
                 return@withContext deterministicFallbackPalette(fallbackSeed)
             }
 
-            val bestChromaticSwatch = accentCandidates.maxByOrNull { sw ->
+            // Pick the swatch that truly distinguishes this song's artwork
+            val primarySwatch = candidates.maxByOrNull { sw ->
                 val sat = sw.hsl[1]
-                sat * 1.6f + (if (sw === palette.dominantSwatch) 0.15f else 0f)
-            } ?: accentCandidates.first()
+                val lum = sw.hsl[2]
+                val midLumBonus = 1f - abs(lum - 0.5f) * 0.5f
+                sat * 1.8f * midLumBonus + (if (sw === palette.vibrantSwatch) 0.25f else 0f) +
+                    (if (sw === palette.dominantSwatch) 0.18f else 0f)
+            } ?: candidates.first()
 
-            val chameleonAccent = craftChameleonAccentFromRgb(bestChromaticSwatch.rgb)
+            val secondarySwatch = candidates
+                .filter { it !== primarySwatch }
+                .maxByOrNull { sw ->
+                    val hueDiff = abs(sw.hsl[0] - primarySwatch.hsl[0]).let { d -> if (d > 180f) 360f - d else d }
+                    sw.hsl[1] * 1.2f + (hueDiff / 360f) * 0.4f
+                } ?: primarySwatch
 
-            val backdropRawInt = palette.mutedSwatch?.rgb
-                ?: palette.darkVibrantSwatch?.rgb
-                ?: palette.dominantSwatch?.rgb
-                ?: bestChromaticSwatch.rgb
+            val signatureAccent = craftChameleonAccentFromRgb(primarySwatch.rgb)
+            val primaryAmbient = craftAmbientGlowFromRgb(primarySwatch.rgb)
+            val secondaryAmbient = craftAmbientGlowFromRgb(secondarySwatch.rgb)
+
+            val backdropRawInt = palette.darkVibrantSwatch?.rgb
+                ?: primarySwatch.rgb
 
             val softTop = softenForEditorialBackdrop(Color(backdropRawInt))
-            val softMini = lerp(Color(0xFF18181C), softTop, 0.62f)
+            val softMini = lerp(Color(0xFF17171B), primaryAmbient, 0.34f)
 
             AuraPalette(
-                primaryAccent = chameleonAccent,
+                primaryAccent = signatureAccent,
+                ambientGlow = primaryAmbient,
+                secondaryAmbientGlow = secondaryAmbient,
                 secondaryGlow = softMini,
                 deepBackdrop = softTop
             )
@@ -69,17 +85,32 @@ suspend fun extractAuraPalette(bitmap: Bitmap?, fallbackSeed: Long): AuraPalette
 }
 
 /**
- * Transforms an album cover RGB color into an editorial silk-pastel accent:
- * - Honors black & white / monochrome covers by keeping warm Platinum Ivory (`AuraIvory`).
- * - Clamps chromatic covers to soft pastel saturation (0.44..0.72) and high legibility lightness (0.71..0.80).
+ * Extracts the song's true distinguishing signature color:
+ * - Preserves authentic vivid saturation (0.58..0.92) and clear mid-high lightness (0.58..0.74)
+ *   so the song's real color stands out unmistakably on `#0E0E10` obsidian.
+ * - Honors pure black & white covers (`sat < 0.08f`) with warm Platinum Ivory (`AuraIvory`).
  */
 fun craftChameleonAccentFromRgb(rgbInt: Int): Color {
     val hsl = rgbIntToHsl(rgbInt)
-    if (hsl[1] < 0.11f) {
+    if (hsl[1] < 0.08f) {
         return AuraIvory
     }
-    hsl[1] = hsl[1].coerceIn(0.44f, 0.72f)
-    hsl[2] = hsl[2].coerceIn(0.71f, 0.80f)
+    hsl[1] = hsl[1].coerceIn(0.58f, 0.92f)
+    hsl[2] = hsl[2].coerceIn(0.58f, 0.74f)
+    return hslToComposeColor(hsl[0], hsl[1], hsl[2])
+}
+
+/**
+ * Rich, luminous ambient glow color for the YouTube-style ambient light bleed behind the cover art.
+ */
+fun craftAmbientGlowFromRgb(rgbInt: Int): Color {
+    val hsl = rgbIntToHsl(rgbInt)
+    if (hsl[1] < 0.08f) {
+        val l = hsl[2].coerceIn(0.24f, 0.40f)
+        return hslToComposeColor(0f, 0.02f, l)
+    }
+    hsl[1] = hsl[1].coerceIn(0.62f, 0.96f)
+    hsl[2] = hsl[2].coerceIn(0.44f, 0.58f)
     return hslToComposeColor(hsl[0], hsl[1], hsl[2])
 }
 
@@ -89,8 +120,8 @@ private fun softenForEditorialBackdrop(color: Color): Color {
         hsl[1] = 0.03f
         hsl[2] = hsl[2].coerceIn(0.16f, 0.23f)
     } else {
-        hsl[1] = hsl[1].coerceIn(0.14f, 0.40f)
-        hsl[2] = hsl[2].coerceIn(0.18f, 0.28f)
+        hsl[1] = hsl[1].coerceIn(0.32f, 0.65f)
+        hsl[2] = hsl[2].coerceIn(0.20f, 0.32f)
     }
     return hslToComposeColor(hsl[0], hsl[1], hsl[2])
 }

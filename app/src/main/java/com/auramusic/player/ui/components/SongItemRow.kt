@@ -29,7 +29,6 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QueuePlayNext
@@ -276,7 +275,6 @@ fun SongOptionsBottomSheet(
     onToggleFavorite: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onEditTags: () -> Unit,
-    onEditLyrics: (() -> Unit)? = null,
     onGoToArtist: (() -> Unit)? = null,
     onGoToAlbum: (() -> Unit)? = null,
     onDeleteSong: (() -> Unit)? = null,
@@ -385,16 +383,6 @@ fun SongOptionsBottomSheet(
                     onEditTags()
                 }
             )
-            if (onEditLyrics != null) {
-                SheetActionItem(
-                    icon = Icons.Rounded.Lyrics,
-                    title = "Editar o pegar letra (.lrc)",
-                    onClick = {
-                        onDismiss()
-                        onEditLyrics()
-                    }
-                )
-            }
             if (onGoToArtist != null) {
                 SheetActionItem(
                     icon = Icons.Rounded.Person,

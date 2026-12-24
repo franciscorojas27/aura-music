@@ -142,19 +142,12 @@ fun DownloadsTab(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Descargas MP3",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = TextPrimary
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "Canciones de estudio, álbumes completos, artistas o links",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
-                }
+                Text(
+                    text = "Descargas MP3",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = TextPrimary,
+                    modifier = Modifier.weight(1f)
+                )
 
                 Spacer(Modifier.width(8.dp))
 
@@ -435,7 +428,7 @@ fun DownloadsTab(
                                     looksLikeLink -> "Analizar enlace"
                                     state.searchMode == DownloadSearchMode.ALBUMS -> "Buscar álbumes"
                                     state.searchMode == DownloadSearchMode.ARTISTS -> "Buscar artistas"
-                                    else -> "Buscar canciones (audio limpio)"
+                                    else -> "Buscar canciones"
                                 },
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (canAnalyze) Color(0xFF0A0A0A) else TextMuted

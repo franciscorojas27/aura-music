@@ -21,10 +21,10 @@ import com.auramusic.player.download.YouTubeSearchFetcher
 import com.auramusic.player.download.YouTubeUrlParser
 import com.auramusic.player.playback.AudioOutputDevice
 import com.auramusic.player.ui.screens.PITCH_432_HZ_RATIO
-import com.auramusic.player.ui.screens.formatLrcTimestampTag
 import com.auramusic.player.ui.screens.pitchRatioToNearestSemitones
 import com.auramusic.player.ui.screens.semitonesToPitchRatio
 import com.auramusic.player.ui.theme.AuraIvory
+import com.auramusic.player.ui.theme.craftAmbientGlowFromRgb
 import com.auramusic.player.ui.theme.craftChameleonAccentFromRgb
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -505,7 +505,6 @@ class MusicUtilsTest {
         assertEquals(0.9818f, PITCH_432_HZ_RATIO, 0.0005f)
         assertEquals(-2, pitchRatioToNearestSemitones(semitonesToPitchRatio(-2)))
         assertEquals(3, pitchRatioToNearestSemitones(semitonesToPitchRatio(3)))
-        assertEquals("[01:23.45]", formatLrcTimestampTag(83_450L))
     }
 
     @Test
@@ -599,10 +598,11 @@ class MusicUtilsTest {
         assertEquals(AuraIvory, craftChameleonAccentFromRgb(0xFF1A1A1A.toInt()))
         assertEquals(AuraIvory, craftChameleonAccentFromRgb(0xFFE0E0E0.toInt()))
 
-        // Chromatic cover (deep crimson red) becomes a soft, legible silk-pastel coral/rose
-        val pastelRed = craftChameleonAccentFromRgb(0xFFB81428.toInt())
-        assertTrue(pastelRed != AuraIvory)
-        assertTrue(pastelRed.red > pastelRed.blue)
-        assertTrue(pastelRed.red > 0.72f)
+        // Chromatic cover (deep crimson red) keeps its vivid distinguishing color and produces rich ambient glow
+        val signatureRed = craftChameleonAccentFromRgb(0xFFB81428.toInt())
+        val ambientRed = craftAmbientGlowFromRgb(0xFFB81428.toInt())
+        assertTrue(signatureRed != AuraIvory)
+        assertTrue(signatureRed.red > signatureRed.blue)
+        assertTrue(ambientRed.red > ambientRed.blue)
     }
 }
