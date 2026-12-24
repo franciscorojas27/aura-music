@@ -463,15 +463,6 @@ fun SongsTab(
 
                     if (library.filteredSongs.isNotEmpty()) {
                         Spacer(Modifier.width(8.dp))
-                        IconButton(
-                            onClick = { onPlaySongs(library.filteredSongs, 0, true) }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Shuffle,
-                                contentDescription = "Aleatorio",
-                                tint = TextSecondary
-                            )
-                        }
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))

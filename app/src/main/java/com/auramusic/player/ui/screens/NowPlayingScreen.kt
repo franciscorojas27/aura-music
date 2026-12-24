@@ -514,7 +514,12 @@ fun NowPlayingScreen(
                         style = MaterialTheme.typography.headlineMedium.copy(fontSize = 23.sp),
                         color = TextPrimary,
                         maxLines = 1,
-                        modifier = Modifier.basicMarquee()
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (playback.isPlaying && !reduceVisualEffects) {
+                            Modifier.basicMarquee()
+                        } else {
+                            Modifier
+                        }
                     )
                     Spacer(Modifier.height(3.dp))
                     Text(

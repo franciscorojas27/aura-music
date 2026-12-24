@@ -149,6 +149,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var techInfoJob: Job? = null
     private var eqPersistJob: Job? = null
     @Volatile private var sleepTimerFadingOut = false
+    @Volatile private var uiInForeground = true
+    @Volatile private var highPrecisionProgressNeeded = false
     private var pendingTagWritePayload: Pair<Uri, EmbeddedTagUpdate>? = null
 
     private val _pendingWritePermissionIntent = MutableStateFlow<PendingIntent?>(null)
@@ -523,6 +525,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun setUiForeground(inForeground: Boolean) {
+        val becameVisible = !uiInForeground && inForeground
+        uiInForeground = inForeground
+        if (!inForeground) {
+            // Ensure FFT Visualizer never runs with screen off or app in background
+            spectrumAnalyzer.stop()
+        } else if (becameVisible) {
+            syncFromController()
+        }
+    }
+
+    fun setHighPrecisionProgressNeeded(needed: Boolean) {
+        highPrecisionProgressNeeded = needed
+        if (needed && uiInForeground) {
+            syncFromController()
+        }
+    }
+
     private fun startProgressTicker() {
         viewModelScope.launch {
             var lastTickWallMs = System.currentTimeMillis()
@@ -530,19 +550,33 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
             while (isActive) {
+                // Suspend completely (0 CPU wakeups) whenever music is paused or queue is empty
+                if (!_playback.value.isPlaying) {
+                    if (accumulatedListeningMs >= 2_000L) {
+                        val chunk = accumulatedListeningMs
+                        accumulatedListeningMs = 0L
+                        val dayKey = dayFmt.format(Date())
+                        val artist = _playback.value.currentSong?.artist
+                        viewModelScope.launch {
+                            userStore.recordListeningProgress(chunk, dayKey, artist)
+                        }
+                    }
+                    _playback.map { it.isPlaying }.first { it }
+                    lastTickWallMs = System.currentTimeMillis()
+                }
+
                 val nowWallMs = System.currentTimeMillis()
-                val elapsedWallMs = (nowWallMs - lastTickWallMs).coerceIn(0L, 1_500L)
+                val elapsedWallMs = (nowWallMs - lastTickWallMs).coerceIn(0L, 6_500L)
                 lastTickWallMs = nowWallMs
 
                 val controller = mediaController
-                if (controller != null && controller.mediaItemCount > 0) {
-                    val pos = controller.currentPosition.coerceAtLeast(0L)
-                    val dur = controller.duration.takeIf { it > 0L }
-                        ?: _playback.value.currentSong?.durationMs
-                        ?: 0L
+                val hasAbLoop = _playback.value.abLoopStartMs != null && _playback.value.abLoopEndMs != null
+                val cfSec = audioFx.state.value.crossfadeSeconds
+                val needsBackgroundAudioTick = hasAbLoop || cfSec > 0
 
+                if (controller != null && controller.mediaItemCount > 0 && controller.isPlaying) {
                     // Track real listening duration for "Tu Resumen Musical"
-                    if (controller.isPlaying && _playback.value.currentSong != null) {
+                    if (_playback.value.currentSong != null) {
                         accumulatedListeningMs += elapsedWallMs
                         if (accumulatedListeningMs >= 15_000L) {
                             val chunk = accumulatedListeningMs
@@ -553,51 +587,57 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                                 userStore.recordListeningProgress(chunk, dayKey, artist)
                             }
                         }
-                    } else if (accumulatedListeningMs >= 2_000L) {
-                        val chunk = accumulatedListeningMs
-                        accumulatedListeningMs = 0L
-                        val dayKey = dayFmt.format(Date(nowWallMs))
-                        val artist = _playback.value.currentSong?.artist
-                        viewModelScope.launch {
-                            userStore.recordListeningProgress(chunk, dayKey, artist)
+                    }
+
+                    // Only query MediaController Binder IPC when UI is visible OR A-B loop / Crossfade is active
+                    if (uiInForeground || needsBackgroundAudioTick) {
+                        val pos = controller.currentPosition.coerceAtLeast(0L)
+                        val dur = controller.duration.takeIf { it > 0L }
+                            ?: _playback.value.currentSong?.durationMs
+                            ?: 0L
+
+                        val loopA = _playback.value.abLoopStartMs
+                        val loopB = _playback.value.abLoopEndMs
+                        if (loopA != null && loopB != null && pos >= loopB) {
+                            controller.seekTo(loopA)
                         }
-                    }
 
-                    // A-B Loop enforcement
-                    val loopA = _playback.value.abLoopStartMs
-                    val loopB = _playback.value.abLoopEndMs
-                    if (loopA != null && loopB != null && controller.isPlaying && pos >= loopB) {
-                        controller.seekTo(loopA)
-                    }
-
-                    // Smooth Crossfade envelope when enabled (unless Sleep Timer is actively fading out)
-                    if (!sleepTimerFadingOut) {
-                        val cfSec = audioFx.state.value.crossfadeSeconds
-                        if (cfSec > 0 && controller.isPlaying && dur > 20_000L && loopA == null && controller.repeatMode != Player.REPEAT_MODE_ONE) {
-                            val cfMs = cfSec * 1000L
-                            val remaining = dur - pos
-                            val targetVol = when {
-                                remaining in 1L..cfMs -> (remaining.toFloat() / cfMs.toFloat()).coerceIn(0.06f, 1f)
-                                pos in 0L..(cfMs / 2L) -> (0.2f + 0.8f * (pos.toFloat() / (cfMs / 2f))).coerceIn(0.2f, 1f)
-                                else -> 1.0f
+                        if (!sleepTimerFadingOut) {
+                            if (cfSec > 0 && dur > 20_000L && loopA == null && controller.repeatMode != Player.REPEAT_MODE_ONE) {
+                                val cfMs = cfSec * 1000L
+                                val remaining = dur - pos
+                                val targetVol = when {
+                                    remaining in 1L..cfMs -> (remaining.toFloat() / cfMs.toFloat()).coerceIn(0.06f, 1f)
+                                    pos in 0L..(cfMs / 2L) -> (0.2f + 0.8f * (pos.toFloat() / (cfMs / 2f))).coerceIn(0.2f, 1f)
+                                    else -> 1.0f
+                                }
+                                if (kotlin.math.abs(controller.volume - targetVol) > 0.02f) {
+                                    controller.volume = targetVol
+                                }
+                            } else if (controller.volume < 0.99f) {
+                                controller.volume = 1.0f
                             }
-                            if (kotlin.math.abs(controller.volume - targetVol) > 0.02f) {
-                                controller.volume = targetVol
-                            }
-                        } else if (controller.volume < 0.99f) {
-                            controller.volume = 1.0f
                         }
-                    }
 
-                    _playback.update { state ->
-                        if (state.positionMs != pos || state.durationMs != dur) {
-                            state.copy(positionMs = pos, durationMs = dur)
-                        } else {
-                            state
+                        if (uiInForeground) {
+                            _playback.update { state ->
+                                if (state.positionMs != pos || state.durationMs != dur) {
+                                    state.copy(positionMs = pos, durationMs = dur)
+                                } else {
+                                    state
+                                }
+                            }
                         }
                     }
                 }
-                delay(120L)
+
+                val nextDelayMs = when {
+                    !uiInForeground && !needsBackgroundAudioTick -> 5_000L
+                    !uiInForeground -> 350L
+                    highPrecisionProgressNeeded -> 150L
+                    else -> 380L
+                }
+                delay(nextDelayMs)
             }
         }
     }

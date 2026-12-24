@@ -78,27 +78,32 @@ fun MiniEqualizerBars(
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
-    val infinite = rememberInfiniteTransition(label = "mini_eq")
-    val bar1 by infinite.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
-        label = "eq1"
-    )
-    val bar2 by infinite.animateFloat(
-        initialValue = 0.9f,
-        targetValue = 0.2f,
-        animationSpec = infiniteRepeatable(tween(520, easing = LinearEasing), RepeatMode.Reverse),
-        label = "eq2"
-    )
-    val bar3 by infinite.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(tween(370, easing = LinearEasing), RepeatMode.Reverse),
-        label = "eq3"
-    )
-
-    val heights = if (isPlaying) listOf(bar1, bar2, bar3) else listOf(0.35f, 0.55f, 0.35f)
+    // Only allocate 120Hz Choreographer infinite transition while actively playing,
+    // allowing LTPO AMOLED displays (S25+) to drop to 1Hz immediately when paused.
+    val heights = if (isPlaying) {
+        val infinite = rememberInfiniteTransition(label = "mini_eq")
+        val bar1 by infinite.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
+            label = "eq1"
+        )
+        val bar2 by infinite.animateFloat(
+            initialValue = 0.9f,
+            targetValue = 0.2f,
+            animationSpec = infiniteRepeatable(tween(520, easing = LinearEasing), RepeatMode.Reverse),
+            label = "eq2"
+        )
+        val bar3 by infinite.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(tween(370, easing = LinearEasing), RepeatMode.Reverse),
+            label = "eq3"
+        )
+        listOf(bar1, bar2, bar3)
+    } else {
+        listOf(0.35f, 0.55f, 0.35f)
+    }
 
     Row(
         modifier = modifier

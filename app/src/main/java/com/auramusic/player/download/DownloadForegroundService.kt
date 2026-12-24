@@ -57,6 +57,8 @@ class DownloadForegroundService : Service() {
 
         if (observerJob?.isActive != true) {
             observerJob = scope.launch {
+                var lastNotifWallMs = 0L
+                var lastNotifiedTaskKey = ""
                 app.downloadManager.state.collectLatest { state ->
                     if (state.completedCount > lastCompletedSnapshot) {
                         sessionCompletedCount += (state.completedCount - lastCompletedSnapshot)
@@ -64,8 +66,16 @@ class DownloadForegroundService : Service() {
                     lastCompletedSnapshot = state.completedCount
 
                     if (state.activeCount > 0) {
-                        val nm = getSystemService(NotificationManager::class.java)
-                        nm?.notify(NOTIFICATION_ID, buildProgressNotification(state))
+                        val running = state.tasks.firstOrNull { it.isActive }
+                        val taskKey = "${running?.taskId}_${running?.status}_${state.activeCount}"
+                        val now = System.currentTimeMillis()
+                        // Throttle progress Binder IPC to SystemUI (max ~1.5 updates/sec unless stage changed)
+                        if (taskKey != lastNotifiedTaskKey || now - lastNotifWallMs >= 650L) {
+                            lastNotifiedTaskKey = taskKey
+                            lastNotifWallMs = now
+                            val nm = getSystemService(NotificationManager::class.java)
+                            nm?.notify(NOTIFICATION_ID, buildProgressNotification(state))
+                        }
                     } else {
                         val finishedCount = sessionCompletedCount
                         sessionCompletedCount = 0

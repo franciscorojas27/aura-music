@@ -15,15 +15,8 @@ import com.auramusic.player.playback.AudioOutputMonitor
 import com.auramusic.player.playback.MonoMixAudioProcessor
 import com.auramusic.player.playback.RealtimeSpectrumAnalyzer
 import com.auramusic.player.playback.VolumeNormalizerAudioProcessor
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 class AuraApplication : Application(), ImageLoaderFactory {
-
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val musicRepository: MusicRepository by lazy { MusicRepository(applicationContext) }
     val userLibraryStore: UserLibraryStore by lazy { UserLibraryStore(applicationContext) }
@@ -33,15 +26,6 @@ class AuraApplication : Application(), ImageLoaderFactory {
     val monoMixProcessor: MonoMixAudioProcessor by lazy { MonoMixAudioProcessor() }
     val volumeNormalizerProcessor: VolumeNormalizerAudioProcessor by lazy { VolumeNormalizerAudioProcessor() }
     val downloadManager: YouTubeDownloadManager by lazy { YouTubeDownloadManager(applicationContext) }
-
-    override fun onCreate() {
-        super.onCreate()
-        // Pre-warm yt-dlp/FFmpeg in background shortly after launch so Downloads feels instant
-        appScope.launch {
-            delay(1_200L)
-            downloadManager.warmUpAsync()
-        }
-    }
 
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)

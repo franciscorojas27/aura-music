@@ -63,6 +63,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.auramusic.player.data.model.Song
 import com.auramusic.player.data.model.shouldKeepScreenOn
@@ -257,6 +260,27 @@ fun AuraApp(viewModel: PlayerViewModel) {
         onDispose {
             activityWindow?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+    }
+
+    // Inform ViewModel about UI visibility & active full-screen player so background/screen-off uses ~0% CPU
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> viewModel.setUiForeground(true)
+                Lifecycle.Event.ON_STOP -> viewModel.setUiForeground(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val needsHighPrecisionTicker = nowPlayingExpanded || fullScreenLyricsOpen || drivingModeOpen
+    LaunchedEffect(needsHighPrecisionTicker) {
+        viewModel.setHighPrecisionProgressNeeded(needsHighPrecisionTicker)
     }
 
     var pendingDeleteSongId by remember { mutableStateOf<Long?>(null) }
@@ -725,7 +749,9 @@ fun AuraApp(viewModel: PlayerViewModel) {
                             showLyrics = nowPlayingLyricsVisible,
                             lyricsFontScale = appSettings.lyricsFontScale,
                             highContrastText = appSettings.highContrastText,
-                            reduceVisualEffects = appSettings.reduceVisualEffects,
+                            reduceVisualEffects = appSettings.reduceVisualEffects ||
+                                fullScreenLyricsOpen || equalizerScreenOpen ||
+                                settingsScreenOpen || drivingModeOpen,
                             onToggleShowLyrics = { nowPlayingLyricsVisible = !nowPlayingLyricsVisible },
                             onCollapse = { nowPlayingExpanded = false },
                             onTogglePlayPause = viewModel::togglePlayPause,

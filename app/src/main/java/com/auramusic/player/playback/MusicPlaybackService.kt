@@ -1,8 +1,11 @@
 package com.auramusic.player.playback
 
 import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -25,6 +28,7 @@ import com.auramusic.player.MainActivity
 import com.auramusic.player.data.artwork.loadArtworkBitmap
 import com.auramusic.player.data.model.AudioArtworkRequest
 import com.auramusic.player.data.model.Song
+import com.auramusic.player.widget.AuraLargeWidgetProvider
 import com.auramusic.player.widget.AuraMusicWidgetProvider
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -43,6 +47,8 @@ class MusicPlaybackService : MediaLibraryService() {
     private var mediaLibrarySession: MediaLibrarySession? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var cachedWidgetSongKey: String? = null
+    @Volatile private var cachedWidgetBitmap: Bitmap? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -145,6 +151,16 @@ class MusicPlaybackService : MediaLibraryService() {
                     }
                 }
             }
+            ACTION_WIDGET_TOGGLE_FAVORITE -> {
+                val songId = player?.currentMediaItem?.mediaId?.toLongOrNull() ?: 0L
+                val app = application as? AuraApplication
+                if (songId > 0L && app != null && player != null) {
+                    serviceScope.launch {
+                        app.userLibraryStore.toggleFavorite(songId)
+                        pushWidgetUpdate(player)
+                    }
+                }
+            }
         }
         return super.onStartCommand(intent, flags, startId)
     }
@@ -176,17 +192,39 @@ class MusicPlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 
+    private fun hasAnyPlacedWidgets(): Boolean {
+        return runCatching {
+            val mgr = AppWidgetManager.getInstance(applicationContext)
+            mgr.getAppWidgetIds(ComponentName(applicationContext, AuraMusicWidgetProvider::class.java)).isNotEmpty() ||
+                mgr.getAppWidgetIds(ComponentName(applicationContext, AuraLargeWidgetProvider::class.java)).isNotEmpty()
+        }.getOrDefault(false)
+    }
+
     private fun pushWidgetUpdate(player: Player) {
+        // Zero background work & zero disk JPEG decode if the user has no widgets placed on their home screen
+        if (!hasAnyPlacedWidgets()) return
+
         val item = player.currentMediaItem
         val title = item?.mediaMetadata?.title?.toString().orEmpty().ifBlank { "Aura Music" }
         val artist = item?.mediaMetadata?.artist?.toString().orEmpty().ifBlank { "Toca para abrir tu biblioteca" }
+        val album = item?.mediaMetadata?.albumTitle?.toString().orEmpty()
         val isPlaying = player.isPlaying
         val contentUri = item?.localConfiguration?.uri?.toString().orEmpty()
         val artUri = item?.mediaMetadata?.artworkUri?.toString().orEmpty()
         val songId = item?.mediaId?.toLongOrNull() ?: 0L
+        val cacheKey = "${songId}_${contentUri}_$artUri"
 
         serviceScope.launch {
-            val bitmap = if (contentUri.isNotBlank() || artUri.isNotBlank()) {
+            val app = application as? AuraApplication
+            val isFavorite = if (songId > 0L && app != null) {
+                runCatching { songId in app.userLibraryStore.userDataFlow.first().favoriteSongIds }
+                    .getOrDefault(false)
+            } else {
+                false
+            }
+            val bitmap = if (cacheKey == cachedWidgetSongKey && cachedWidgetBitmap != null) {
+                cachedWidgetBitmap
+            } else if (contentUri.isNotBlank() || artUri.isNotBlank()) {
                 loadArtworkBitmap(
                     context = applicationContext,
                     request = AudioArtworkRequest(
@@ -195,9 +233,14 @@ class MusicPlaybackService : MediaLibraryService() {
                         albumArtUri = artUri,
                         albumId = -1L
                     ),
-                    maxDimension = 192
-                )
+                    maxDimension = 256
+                ).also {
+                    cachedWidgetSongKey = cacheKey
+                    cachedWidgetBitmap = it
+                }
             } else {
+                cachedWidgetSongKey = cacheKey
+                cachedWidgetBitmap = null
                 null
             }
             AuraMusicWidgetProvider.updateWidgetState(
@@ -205,6 +248,15 @@ class MusicPlaybackService : MediaLibraryService() {
                 title = title,
                 artist = artist,
                 isPlaying = isPlaying,
+                artwork = bitmap
+            )
+            AuraLargeWidgetProvider.updateWidgetState(
+                context = applicationContext,
+                title = title,
+                artist = artist,
+                album = album,
+                isPlaying = isPlaying,
+                isFavorite = isFavorite,
                 artwork = bitmap
             )
         }
@@ -341,6 +393,7 @@ class MusicPlaybackService : MediaLibraryService() {
         const val ACTION_WIDGET_PLAY_PAUSE = "com.auramusic.player.ACTION_WIDGET_PLAY_PAUSE"
         const val ACTION_WIDGET_NEXT = "com.auramusic.player.ACTION_WIDGET_NEXT"
         const val ACTION_WIDGET_PREV = "com.auramusic.player.ACTION_WIDGET_PREV"
+        const val ACTION_WIDGET_TOGGLE_FAVORITE = "com.auramusic.player.ACTION_WIDGET_TOGGLE_FAVORITE"
 
         private const val ROOT_ID = "aura_auto_root"
         private const val NODE_ALL_SONGS = "aura_auto_all"

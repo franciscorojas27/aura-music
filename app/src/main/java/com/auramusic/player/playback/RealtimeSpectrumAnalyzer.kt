@@ -34,7 +34,8 @@ class RealtimeSpectrumAnalyzer(private val bandCount: Int = 32) {
             val v = Visualizer(audioSessionId)
             val range = Visualizer.getCaptureSizeRange()
             v.captureSize = range[1].coerceAtMost(1024)
-            val rate = (Visualizer.getMaxCaptureRate() / 2).coerceAtLeast(10_000)
+            // Cap FFT capture to ~16 Hz (16,000 mHz) for smooth visuals with <50% CPU overhead
+            val rate = (Visualizer.getMaxCaptureRate() / 3).coerceIn(10_000, 16_000)
 
             v.setDataCaptureListener(
                 object : Visualizer.OnDataCaptureListener {

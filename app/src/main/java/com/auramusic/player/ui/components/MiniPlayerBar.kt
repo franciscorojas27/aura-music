@@ -113,7 +113,8 @@ fun MiniPlayerBar(
                         style = MaterialTheme.typography.titleSmall,
                         color = TextPrimary,
                         maxLines = 1,
-                        modifier = Modifier.basicMarquee()
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (isPlaying) Modifier.basicMarquee() else Modifier
                     )
                     Text(
                         text = song.artist,
