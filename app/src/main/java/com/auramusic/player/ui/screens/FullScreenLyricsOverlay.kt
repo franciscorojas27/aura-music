@@ -62,6 +62,9 @@ import java.util.Locale
 @Composable
 fun FullScreenLyricsOverlay(
     playback: PlaybackUiState,
+    lyricsFontScale: Float = 1.0f,
+    highContrastText: Boolean = false,
+    onCycleFontScale: () -> Unit = {},
     onClose: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -129,6 +132,27 @@ fun FullScreenLyricsOverlay(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+
+                val sizeLabel = when {
+                    lyricsFontScale >= 1.4f -> "Aa XL"
+                    lyricsFontScale >= 1.15f -> "Aa+"
+                    else -> "Aa"
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .clickable(onClick = onCycleFontScale)
+                        .padding(horizontal = 11.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = sizeLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (lyricsFontScale > 1.05f) AuraAccent else TextPrimary
+                    )
+                }
+
+                Spacer(Modifier.width(4.dp))
 
                 IconButton(onClick = onClose) {
                     Icon(
@@ -277,16 +301,19 @@ fun FullScreenLyricsOverlay(
                     ) {
                         itemsIndexed(lyrics.lines) { idx, line ->
                             val isCurrent = idx == activeIndex
+                            val activeSize = (27f * lyricsFontScale).sp
+                            val inactiveSize = (21f * lyricsFontScale).sp
                             Text(
                                 text = line.text,
                                 style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontSize = if (isCurrent) 27.sp else 21.sp,
-                                    lineHeight = if (isCurrent) 34.sp else 28.sp,
+                                    fontSize = if (isCurrent) activeSize else inactiveSize,
+                                    lineHeight = if (isCurrent) (35f * lyricsFontScale).sp else (29f * lyricsFontScale).sp,
                                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold
                                 ),
                                 color = when {
                                     !lyrics.isSynced -> TextPrimary
                                     isCurrent -> Color.White
+                                    highContrastText -> Color.White.copy(alpha = 0.84f)
                                     idx < activeIndex -> Color.White.copy(alpha = 0.36f)
                                     else -> Color.White.copy(alpha = 0.56f)
                                 },

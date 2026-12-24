@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.Checkbox
@@ -33,6 +34,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -61,6 +64,8 @@ import com.auramusic.player.ui.theme.SurfacePill
 import com.auramusic.player.ui.theme.TextMuted
 import com.auramusic.player.ui.theme.TextPrimary
 import com.auramusic.player.ui.theme.TextSecondary
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
@@ -69,6 +74,10 @@ fun SettingsScreen(
     hasYouTubeSession: Boolean,
     downloadHistoryCount: Int,
     deviceProfilesCount: Int,
+    monoEnabled: Boolean,
+    vocalClarityEnabled: Boolean,
+    balanceLr: Float,
+    hasActiveSong: Boolean,
     onClose: () -> Unit,
     onToggleVolumeNormalization: (Boolean) -> Unit,
     onToggleKeepScreenOnWhilePlaying: (Boolean) -> Unit,
@@ -76,6 +85,16 @@ fun SettingsScreen(
     onToggleResumeOnHeadsetConnect: (Boolean) -> Unit,
     onToggleSmoothSleepFadeOut: (Boolean) -> Unit,
     onToggleSwipeRowGestures: (Boolean) -> Unit,
+    onSelectLyricsFontScale: (Float) -> Unit,
+    onToggleHighContrastText: (Boolean) -> Unit,
+    onToggleNightUltraDim: (Boolean) -> Unit,
+    onChangeNightUltraDimLevel: (Float) -> Unit,
+    onToggleReduceVisualEffects: (Boolean) -> Unit,
+    onToggleHaptics: (Boolean) -> Unit,
+    onToggleMonoAudio: (Boolean) -> Unit,
+    onToggleVocalClarity: (Boolean) -> Unit,
+    onChangeBalanceLr: (Float) -> Unit,
+    onOpenDrivingMode: () -> Unit,
     onOpenEqualizer: () -> Unit,
     onSelectDefaultQuality: (Mp3Quality) -> Unit,
     onToggleAutoLyrics: (Boolean) -> Unit,
@@ -183,6 +202,199 @@ fun SettingsScreen(
                         subtitle = "10 bandas, compresor multibanda, AutoEQ y analizador RTA",
                         onClick = onOpenEqualizer
                     )
+                }
+            }
+
+            // Accessibility & Ergonomics Section
+            item(key = "sec_accessibility") {
+                SettingsCard(title = "Accesibilidad y Comodidad") {
+                    if (hasActiveSong) {
+                        SettingsActionRow(
+                            icon = Icons.Rounded.DirectionsCar,
+                            title = "Abrir Modo Controles Grandes",
+                            subtitle = "Vista con botones enormes y título gigante para coche o entrenamiento",
+                            onClick = {
+                                onClose()
+                                onOpenDrivingMode()
+                            }
+                        )
+                        HorizontalDivider(color = DividerSubtle)
+                    }
+
+                    // Lyrics Font Scale Selector
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Tamaño de texto en letras",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TextPrimary
+                        )
+                        val scaleOptions = listOf(
+                            1.0f to "Normal",
+                            1.22f to "Grande",
+                            1.45f to "Extra grande"
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            scaleOptions.forEach { (scaleVal, label) ->
+                                val selected = abs(settings.lyricsFontScale - scaleVal) < 0.08f
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (selected) AuraAccent else ObsidianElevated)
+                                        .clickable { onSelectLyricsFontScale(scaleVal) }
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (selected) ObsidianBase else TextPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = DividerSubtle)
+
+                    SettingsToggleRow(
+                        title = "Texto de alto contraste",
+                        subtitle = "Aumenta la legibilidad de textos secundarios y líneas de letras",
+                        checked = settings.highContrastText,
+                        onCheckedChange = onToggleHighContrastText
+                    )
+
+                    HorizontalDivider(color = DividerSubtle)
+
+                    SettingsToggleRow(
+                        title = "Atenuador nocturno (Ultra Dim)",
+                        subtitle = "Reduce el brillo de la pantalla para escuchar a oscuras sin deslumbrar",
+                        checked = settings.nightUltraDimEnabled,
+                        onCheckedChange = onToggleNightUltraDim
+                    )
+
+                    if (settings.nightUltraDimEnabled) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Intensidad de atenuación",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                            Text(
+                                text = "${(settings.nightUltraDimLevel * 100).roundToInt()}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = AuraAccent
+                            )
+                        }
+                        Slider(
+                            value = settings.nightUltraDimLevel,
+                            onValueChange = onChangeNightUltraDimLevel,
+                            valueRange = 0.20f..0.72f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = AuraAccent,
+                                inactiveTrackColor = SurfacePill
+                            )
+                        )
+                    }
+
+                    HorizontalDivider(color = DividerSubtle)
+
+                    SettingsToggleRow(
+                        title = "Reducir efectos visuales",
+                        subtitle = "Desactiva el halo ambiental difuminado para máxima sobriedad y batería",
+                        checked = settings.reduceVisualEffects,
+                        onCheckedChange = onToggleReduceVisualEffects
+                    )
+
+                    HorizontalDivider(color = DividerSubtle)
+
+                    SettingsToggleRow(
+                        title = "Vibración háptica",
+                        subtitle = "Respuesta táctil al usar gestos y controles de reproducción",
+                        checked = settings.hapticsEnabled,
+                        onCheckedChange = onToggleHaptics
+                    )
+
+                    HorizontalDivider(color = DividerSubtle)
+
+                    // Quick Hearing Accessibility
+                    SettingsToggleRow(
+                        title = "Audio Mono (un solo audífono)",
+                        subtitle = "Une los canales izquierdo y derecho para no perder instrumentos",
+                        checked = monoEnabled,
+                        onCheckedChange = onToggleMonoAudio
+                    )
+
+                    HorizontalDivider(color = DividerSubtle)
+
+                    SettingsToggleRow(
+                        title = "Claridad de voz",
+                        subtitle = "Resalta frecuencias vocales para entender mejor letras o podcasts",
+                        checked = vocalClarityEnabled,
+                        onCheckedChange = onToggleVocalClarity
+                    )
+
+                    HorizontalDivider(color = DividerSubtle)
+
+                    Column(modifier = Modifier.padding(top = 4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Balance auditivo I / D",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = TextPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            val balLabel = when {
+                                abs(balanceLr) < 0.04f -> "Centro"
+                                balanceLr < 0f -> "Izq ${(-balanceLr * 100).roundToInt()}%"
+                                else -> "Der ${(balanceLr * 100).roundToInt()}%"
+                            }
+                            Text(
+                                text = balLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (abs(balanceLr) < 0.04f) TextSecondary else AuraAccent
+                            )
+                            if (abs(balanceLr) >= 0.04f) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Centrar",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ObsidianBase,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(AuraAccent)
+                                        .clickable { onChangeBalanceLr(0f) }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        Slider(
+                            value = balanceLr,
+                            onValueChange = onChangeBalanceLr,
+                            valueRange = -1f..1f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = AuraAccent,
+                                inactiveTrackColor = SurfacePill
+                            )
+                        )
+                    }
                 }
             }
 

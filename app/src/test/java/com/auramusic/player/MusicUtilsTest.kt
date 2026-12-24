@@ -355,6 +355,12 @@ class MusicUtilsTest {
                 resumeOnHeadsetConnect = true,
                 smoothSleepFadeOut = true,
                 swipeRowGesturesEnabled = true,
+                lyricsFontScale = 1.22f,
+                highContrastText = true,
+                nightUltraDimEnabled = true,
+                nightUltraDimLevel = 0.48f,
+                reduceVisualEffects = false,
+                hapticsEnabled = true,
                 excludedFolderPaths = setOf("/storage/emulated/0/WhatsApp")
             ),
             downloadHistory = listOf(
@@ -403,6 +409,9 @@ class MusicUtilsTest {
         // Setting enabled keeps screen awake while playing anywhere in the app
         assertTrue(shouldKeepScreenOn(isViewingLyrics = false, keepScreenOnWhilePlaying = true, isPlaying = true))
         assertFalse(shouldKeepScreenOn(isViewingLyrics = false, keepScreenOnWhilePlaying = true, isPlaying = false))
+
+        // Driving / Large Controls mode always keeps screen awake
+        assertTrue(shouldKeepScreenOn(isViewingLyrics = false, keepScreenOnWhilePlaying = false, isPlaying = false, isDrivingMode = true))
 
         // Setting disabled and not viewing lyrics allows normal screen timeout
         assertFalse(shouldKeepScreenOn(isViewingLyrics = false, keepScreenOnWhilePlaying = false, isPlaying = true))

@@ -246,14 +246,21 @@ data class AppSettings(
     val resumeOnHeadsetConnect: Boolean = false,
     val smoothSleepFadeOut: Boolean = true,
     val swipeRowGesturesEnabled: Boolean = true,
+    val lyricsFontScale: Float = 1.0f,
+    val highContrastText: Boolean = false,
+    val nightUltraDimEnabled: Boolean = false,
+    val nightUltraDimLevel: Float = 0.42f,
+    val reduceVisualEffects: Boolean = false,
+    val hapticsEnabled: Boolean = true,
     val excludedFolderPaths: Set<String> = emptySet()
 )
 
 fun shouldKeepScreenOn(
     isViewingLyrics: Boolean,
     keepScreenOnWhilePlaying: Boolean,
-    isPlaying: Boolean
-): Boolean = isViewingLyrics || (keepScreenOnWhilePlaying && isPlaying)
+    isPlaying: Boolean,
+    isDrivingMode: Boolean = false
+): Boolean = isViewingLyrics || isDrivingMode || (keepScreenOnWhilePlaying && isPlaying)
 
 @Serializable
 data class PersistedUserData(

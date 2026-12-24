@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -923,8 +925,8 @@ fun LibraryCollectionsTab(
     bottomPaddingDp: Int,
     onOpenDetail: (CollectionDetail) -> Unit,
     onOpenStats: () -> Unit,
-    onCreatePlaylistClick: () -> Unit,
-    onDeletePlaylist: (String) -> Unit
+    onOpenPlaylistManager: () -> Unit,
+    onCreatePlaylistClick: () -> Unit
 ) {
     val songById = remember(library.allSongs) { library.allSongs.associateBy { it.id } }
     val favoriteSongs = remember(library.allSongs, library.favoriteIds) {
@@ -960,6 +962,29 @@ fun LibraryCollectionsTab(
                     color = TextPrimary,
                     modifier = Modifier.weight(1f)
                 )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(ObsidianSurface)
+                        .border(1.dp, GlassBorder, RoundedCornerShape(50))
+                        .clickable(onClick = onOpenPlaylistManager)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = AuraAccent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Listas",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextPrimary
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
                 IconButton(onClick = onCreatePlaylistClick) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
@@ -1098,12 +1123,28 @@ fun LibraryCollectionsTab(
 
         if (library.playlists.isNotEmpty()) {
             item {
-                Text(
-                    text = "Tus listas",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TextSecondary,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Tus listas (${library.playlists.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextSecondary
+                    )
+                    Text(
+                        text = "Gestionar",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AuraAccent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenPlaylistManager)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
             }
             items(library.playlists, key = { it.id }) { pl ->
                 val resolvedSongs = pl.songIds.mapNotNull { songById[it] }
@@ -1149,8 +1190,8 @@ fun LibraryCollectionsTab(
                         Text(pl.name, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                         Text("Lista • ${resolvedSongs.size} canciones", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     }
-                    IconButton(onClick = { onDeletePlaylist(pl.id) }) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Eliminar", tint = TextMuted)
+                    IconButton(onClick = onOpenPlaylistManager) {
+                        Icon(Icons.Rounded.Tune, contentDescription = "Gestionar lista", tint = TextMuted, modifier = Modifier.size(19.dp))
                     }
                 }
             }
@@ -1253,6 +1294,7 @@ fun CollectionDetailScreen(
     onSwipeQueueNext: ((Song) -> Unit)? = null,
     onSwipeToggleFavorite: ((Song) -> Unit)? = null,
     onRenamePlaylist: ((String, String) -> Unit)? = null,
+    onAddSongsToPlaylist: ((String) -> Unit)? = null,
     onPickPlaylistCover: ((String) -> Unit)? = null,
     onMovePlaylistSong: ((String, Int, Int) -> Unit)? = null,
     onRemovePlaylistSong: ((String, Long) -> Unit)? = null
@@ -1291,6 +1333,15 @@ fun CollectionDetailScreen(
                         }
                         if (detail.userPlaylistId != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (onAddSongsToPlaylist != null) {
+                                    IconButton(onClick = { onAddSongsToPlaylist(detail.userPlaylistId) }) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                            contentDescription = "Añadir canciones",
+                                            tint = AuraAccent
+                                        )
+                                    }
+                                }
                                 if (onPickPlaylistCover != null) {
                                     IconButton(onClick = { onPickPlaylistCover(detail.userPlaylistId) }) {
                                         Icon(

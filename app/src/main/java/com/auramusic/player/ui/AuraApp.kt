@@ -75,12 +75,15 @@ import com.auramusic.player.ui.screens.CollectionDetail
 import com.auramusic.player.ui.screens.CollectionDetailScreen
 import com.auramusic.player.ui.screens.CreatePlaylistDialog
 import com.auramusic.player.ui.screens.DownloadsTab
+import com.auramusic.player.ui.screens.DrivingModeOverlay
 import com.auramusic.player.ui.screens.EmptyLibraryScreen
 import com.auramusic.player.ui.screens.FullScreenLyricsOverlay
 import com.auramusic.player.ui.screens.LibraryCollectionsTab
 import com.auramusic.player.ui.screens.ListeningStatsScreen
+import com.auramusic.player.ui.screens.MultiSongPickerBottomSheet
 import com.auramusic.player.ui.screens.NowPlayingScreen
 import com.auramusic.player.ui.screens.PermissionOnboardingScreen
+import com.auramusic.player.ui.screens.PlaylistManagerScreen
 import com.auramusic.player.ui.screens.PlaylistPickerDialog
 import com.auramusic.player.ui.screens.QueueBottomSheet
 import com.auramusic.player.ui.screens.SettingsScreen
@@ -217,24 +220,32 @@ fun AuraApp(viewModel: PlayerViewModel) {
     var equalizerScreenOpen by remember { mutableStateOf(false) }
     var settingsScreenOpen by remember { mutableStateOf(false) }
     var statsScreenOpen by remember { mutableStateOf(false) }
+    var playlistManagerOpen by remember { mutableStateOf(false) }
+    var drivingModeOpen by remember { mutableStateOf(false) }
     var fullScreenLyricsOpen by remember { mutableStateOf(false) }
     var youTubeLoginOpen by remember { mutableStateOf(false) }
+    var detailBatchAddPlaylistId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(nowPlayingExpanded, playback.currentSong?.id) {
         if (!nowPlayingExpanded || playback.currentSong == null) {
             nowPlayingLyricsVisible = false
+        }
+        if (playback.currentSong == null) {
+            drivingModeOpen = false
         }
     }
 
     val isViewingLyrics = playback.currentSong != null && (
         fullScreenLyricsOpen ||
             (nowPlayingExpanded && nowPlayingLyricsVisible &&
-                !equalizerScreenOpen && !settingsScreenOpen && !statsScreenOpen && !youTubeLoginOpen)
+                !equalizerScreenOpen && !settingsScreenOpen && !statsScreenOpen &&
+                !playlistManagerOpen && !drivingModeOpen && !youTubeLoginOpen)
         )
     val keepScreenOn = shouldKeepScreenOn(
         isViewingLyrics = isViewingLyrics,
         keepScreenOnWhilePlaying = appSettings.keepScreenOnWhilePlaying,
-        isPlaying = playback.isPlaying
+        isPlaying = playback.isPlaying,
+        isDrivingMode = drivingModeOpen && playback.currentSong != null
     )
     val activityWindow = remember(context) { context.findActivity()?.window }
     DisposableEffect(activityWindow, keepScreenOn) {
@@ -358,6 +369,8 @@ fun AuraApp(viewModel: PlayerViewModel) {
             equalizerScreenOpen = false
             settingsScreenOpen = false
             statsScreenOpen = false
+            playlistManagerOpen = false
+            drivingModeOpen = false
             fullScreenLyricsOpen = false
         }
     }
@@ -404,12 +417,15 @@ fun AuraApp(viewModel: PlayerViewModel) {
     }
 
     BackHandler(
-        enabled = youTubeLoginOpen || fullScreenLyricsOpen || statsScreenOpen ||
-            settingsScreenOpen || equalizerScreenOpen || nowPlayingExpanded || activeDetail != null
+        enabled = youTubeLoginOpen || drivingModeOpen || fullScreenLyricsOpen ||
+            playlistManagerOpen || statsScreenOpen || settingsScreenOpen ||
+            equalizerScreenOpen || nowPlayingExpanded || activeDetail != null
     ) {
         when {
             youTubeLoginOpen -> youTubeLoginOpen = false
+            drivingModeOpen -> drivingModeOpen = false
             fullScreenLyricsOpen -> fullScreenLyricsOpen = false
+            playlistManagerOpen -> playlistManagerOpen = false
             statsScreenOpen -> statsScreenOpen = false
             settingsScreenOpen -> settingsScreenOpen = false
             equalizerScreenOpen -> equalizerScreenOpen = false
@@ -418,7 +434,11 @@ fun AuraApp(viewModel: PlayerViewModel) {
         }
     }
 
-    AuraMusicTheme(auraPalette = dynamicPalette) {
+    AuraMusicTheme(
+        auraPalette = dynamicPalette,
+        hapticsEnabled = appSettings.hapticsEnabled,
+        highContrastText = appSettings.highContrastText
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -478,6 +498,9 @@ fun AuraApp(viewModel: PlayerViewModel) {
                             onSwipeToggleFavorite = { viewModel.toggleFavorite(it.id) },
                             onRenamePlaylist = { plId, newName ->
                                 viewModel.renamePlaylist(plId, newName)
+                            },
+                            onAddSongsToPlaylist = { plId ->
+                                detailBatchAddPlaylistId = plId
                             },
                             onPickPlaylistCover = { plId ->
                                 coverPickerPlaylistId = plId
@@ -604,8 +627,8 @@ fun AuraApp(viewModel: PlayerViewModel) {
                                 bottomPaddingDp = listBottomPadding,
                                 onOpenDetail = { activeDetail = it },
                                 onOpenStats = { statsScreenOpen = true },
-                                onCreatePlaylistClick = { showCreatePlaylist = true },
-                                onDeletePlaylist = viewModel::deletePlaylist
+                                onOpenPlaylistManager = { playlistManagerOpen = true },
+                                onCreatePlaylistClick = { showCreatePlaylist = true }
                             )
                         }
                     }
@@ -700,12 +723,17 @@ fun AuraApp(viewModel: PlayerViewModel) {
                             eqEnabled = eqState.enabled,
                             eqPresetLabel = eqState.activePresetDisplayName(),
                             showLyrics = nowPlayingLyricsVisible,
+                            lyricsFontScale = appSettings.lyricsFontScale,
+                            highContrastText = appSettings.highContrastText,
+                            reduceVisualEffects = appSettings.reduceVisualEffects,
                             onToggleShowLyrics = { nowPlayingLyricsVisible = !nowPlayingLyricsVisible },
                             onCollapse = { nowPlayingExpanded = false },
                             onTogglePlayPause = viewModel::togglePlayPause,
                             onSkipNext = viewModel::skipToNext,
                             onSkipPrevious = viewModel::skipToPrevious,
                             onSeekTo = viewModel::seekTo,
+                            onSeekByDeltaMs = viewModel::seekByDelta,
+                            onOpenDrivingMode = { drivingModeOpen = true },
                             onToggleShuffle = viewModel::toggleShuffle,
                             onCycleRepeat = viewModel::cycleRepeatMode,
                             onToggleFavorite = { viewModel.toggleFavorite(current.id) },
@@ -735,6 +763,9 @@ fun AuraApp(viewModel: PlayerViewModel) {
                 ) {
                     FullScreenLyricsOverlay(
                         playback = playback,
+                        lyricsFontScale = appSettings.lyricsFontScale,
+                        highContrastText = appSettings.highContrastText,
+                        onCycleFontScale = viewModel::cycleLyricsFontScale,
                         onClose = { fullScreenLyricsOpen = false },
                         onTogglePlayPause = viewModel::togglePlayPause,
                         onSeekTo = viewModel::seekTo,
@@ -764,6 +795,57 @@ fun AuraApp(viewModel: PlayerViewModel) {
                     )
                 }
 
+                // 100% Opaque Full-Screen Playlist Studio Manager
+                AnimatedVisibility(
+                    visible = playlistManagerOpen,
+                    enter = slideInVertically(initialOffsetY = { it }),
+                    exit = slideOutVertically(targetOffsetY = { it })
+                ) {
+                    PlaylistManagerScreen(
+                        playlists = library.playlists,
+                        allSongs = library.allSongs,
+                        favoriteIds = library.favoriteIds,
+                        onClose = { playlistManagerOpen = false },
+                        onOpenPlaylistDetail = { activeDetail = it },
+                        onPlayPlaylist = { songs ->
+                            if (songs.isNotEmpty()) viewModel.playSongList(songs, 0, false)
+                        },
+                        onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
+                        onRenamePlaylist = viewModel::renamePlaylist,
+                        onPickCover = { plId ->
+                            coverPickerPlaylistId = plId
+                            playlistCoverPickerLauncher.launch("image/*")
+                        },
+                        onAddBatchSongs = viewModel::addBatchSongsToPlaylist,
+                        onSortPlaylist = viewModel::sortPlaylist,
+                        onDuplicatePlaylist = viewModel::duplicatePlaylist,
+                        onMergePlaylists = viewModel::mergePlaylists,
+                        onDeletePlaylist = viewModel::deletePlaylist
+                    )
+                }
+
+                // 100% Opaque Full-Screen Large Controls / Driving Accessibility Mode
+                AnimatedVisibility(
+                    visible = drivingModeOpen && playback.currentSong != null,
+                    enter = slideInVertically(initialOffsetY = { it }),
+                    exit = slideOutVertically(targetOffsetY = { it })
+                ) {
+                    val current = playback.currentSong
+                    if (current != null) {
+                        DrivingModeOverlay(
+                            playback = playback,
+                            isFavorite = current.id in library.favoriteIds,
+                            onClose = { drivingModeOpen = false },
+                            onTogglePlayPause = viewModel::togglePlayPause,
+                            onSkipPrevious = viewModel::skipToPrevious,
+                            onSkipNext = viewModel::skipToNext,
+                            onSeekByDeltaMs = viewModel::seekByDelta,
+                            onSeekTo = viewModel::seekTo,
+                            onToggleFavorite = { viewModel.toggleFavorite(current.id) }
+                        )
+                    }
+                }
+
                 // 100% Opaque Full-Screen Settings Overlay
                 AnimatedVisibility(
                     visible = settingsScreenOpen,
@@ -776,6 +858,10 @@ fun AuraApp(viewModel: PlayerViewModel) {
                         hasYouTubeSession = downloadsState.hasYouTubeSession,
                         downloadHistoryCount = downloadHistoryCount,
                         deviceProfilesCount = deviceEqProfiles.size,
+                        monoEnabled = eqState.monoEnabled,
+                        vocalClarityEnabled = eqState.enabled && eqState.activePresetId == "VOCAL",
+                        balanceLr = eqState.balanceLr,
+                        hasActiveSong = playback.currentSong != null,
                         onClose = { settingsScreenOpen = false },
                         onToggleVolumeNormalization = viewModel::setVolumeNormalization,
                         onToggleKeepScreenOnWhilePlaying = viewModel::setKeepScreenOnWhilePlaying,
@@ -783,6 +869,16 @@ fun AuraApp(viewModel: PlayerViewModel) {
                         onToggleResumeOnHeadsetConnect = viewModel::setResumeOnHeadsetConnect,
                         onToggleSmoothSleepFadeOut = viewModel::setSmoothSleepFadeOut,
                         onToggleSwipeRowGestures = viewModel::setSwipeRowGestures,
+                        onSelectLyricsFontScale = viewModel::setLyricsFontScale,
+                        onToggleHighContrastText = viewModel::setHighContrastText,
+                        onToggleNightUltraDim = viewModel::setNightUltraDim,
+                        onChangeNightUltraDimLevel = viewModel::setNightUltraDimLevel,
+                        onToggleReduceVisualEffects = viewModel::setReduceVisualEffects,
+                        onToggleHaptics = viewModel::setHapticsEnabled,
+                        onToggleMonoAudio = viewModel::setMonoEnabled,
+                        onToggleVocalClarity = viewModel::toggleVocalClarityBoost,
+                        onChangeBalanceLr = viewModel::setBalanceLr,
+                        onOpenDrivingMode = { drivingModeOpen = true },
                         onOpenEqualizer = { equalizerScreenOpen = true },
                         onSelectDefaultQuality = viewModel::setDefaultMp3Quality,
                         onToggleAutoLyrics = viewModel::setAutoDownloadLyrics,
@@ -1007,6 +1103,34 @@ fun AuraApp(viewModel: PlayerViewModel) {
                         viewModel.resetSongTagOverrides(latestSong)
                     },
                     onDismiss = { tagEditorSong = null }
+                )
+            }
+
+            detailBatchAddPlaylistId?.let { plId ->
+                val targetPl = library.playlists.firstOrNull { it.id == plId }
+                if (targetPl != null) {
+                    MultiSongPickerBottomSheet(
+                        playlistName = targetPl.name,
+                        allSongs = library.allSongs,
+                        existingSongIds = targetPl.songIds.toSet(),
+                        favoriteIds = library.favoriteIds,
+                        onConfirmAdd = { selectedIds ->
+                            viewModel.addBatchSongsToPlaylist(targetPl.id, selectedIds)
+                            detailBatchAddPlaylistId = null
+                        },
+                        onDismiss = { detailBatchAddPlaylistId = null }
+                    )
+                } else {
+                    detailBatchAddPlaylistId = null
+                }
+            }
+
+            // Non-interactive Night Ultra-Dim AMOLED Accessibility Filter
+            if (appSettings.nightUltraDimEnabled) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = appSettings.nightUltraDimLevel.coerceIn(0.15f, 0.75f)))
                 )
             }
         }

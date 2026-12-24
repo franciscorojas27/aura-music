@@ -51,6 +51,7 @@ import com.auramusic.player.playback.EqualizerUiState
 import com.auramusic.player.playback.MusicPlaybackService
 import com.auramusic.player.playback.StudioEqPreset
 import com.auramusic.player.ui.screens.ListeningStatsSummary
+import com.auramusic.player.ui.screens.PlaylistSortMode
 import com.auramusic.player.ui.screens.buildListeningStatsSummary
 import com.auramusic.player.ui.theme.AuraPalette
 import com.auramusic.player.ui.theme.extractAuraPalette
@@ -927,6 +928,50 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun addBatchSongsToPlaylist(playlistId: String, songIds: List<Long>) {
+        if (songIds.isEmpty()) return
+        viewModelScope.launch {
+            userStore.addSongsToPlaylist(playlistId, songIds)
+            showToast(
+                if (songIds.size == 1) "1 canción añadida a la lista"
+                else "${songIds.size} canciones añadidas a la lista"
+            )
+        }
+    }
+
+    fun sortPlaylist(playlistId: String, mode: PlaylistSortMode) {
+        val pl = userDataFlow.value.playlists.firstOrNull { it.id == playlistId } ?: return
+        val songById = libraryState.value.allSongs.associateBy { it.id }
+        val resolved = pl.songIds.mapNotNull { songById[it] }
+        if (resolved.size < 2) return
+        val sortedIds = when (mode) {
+            PlaylistSortMode.TITLE -> resolved.sortedBy { it.title.lowercase() }.map { it.id }
+            PlaylistSortMode.ARTIST -> resolved.sortedWith(
+                compareBy<Song> { it.artist.lowercase() }.thenBy { it.title.lowercase() }
+            ).map { it.id }
+            PlaylistSortMode.RECENT -> resolved.sortedByDescending { it.dateAddedSec }.map { it.id }
+            PlaylistSortMode.REVERSE -> pl.songIds.reversed()
+        }
+        viewModelScope.launch {
+            userStore.replacePlaylistSongs(playlistId, sortedIds)
+            showToast("Lista ordenada (${mode.label})")
+        }
+    }
+
+    fun duplicatePlaylist(playlistId: String) {
+        viewModelScope.launch {
+            val id = userStore.duplicatePlaylist(playlistId)
+            if (id != null) showToast("Lista duplicada")
+        }
+    }
+
+    fun mergePlaylists(targetId: String, sourceId: String) {
+        viewModelScope.launch {
+            userStore.mergePlaylists(targetId, sourceId)
+            showToast("Listas combinadas sin duplicados")
+        }
+    }
+
     fun saveCurrentQueueAsPlaylist(name: String) {
         val songIds = _playback.value.queue.map { it.id }.filter { it > 0L }
         if (songIds.isEmpty()) return
@@ -1387,6 +1432,64 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             userStore.updateAppSettings { it.copy(swipeRowGesturesEnabled = enabled) }
         }
+    }
+
+    fun setLyricsFontScale(scale: Float) {
+        val clamped = scale.coerceIn(0.9f, 1.6f)
+        viewModelScope.launch {
+            userStore.updateAppSettings { it.copy(lyricsFontScale = clamped) }
+        }
+    }
+
+    fun cycleLyricsFontScale() {
+        val cur = appSettings.value.lyricsFontScale
+        val next = when {
+            cur < 1.12f -> 1.22f
+            cur < 1.35f -> 1.45f
+            else -> 1.0f
+        }
+        setLyricsFontScale(next)
+    }
+
+    fun setHighContrastText(enabled: Boolean) {
+        viewModelScope.launch {
+            userStore.updateAppSettings { it.copy(highContrastText = enabled) }
+        }
+    }
+
+    fun setNightUltraDim(enabled: Boolean) {
+        viewModelScope.launch {
+            userStore.updateAppSettings { it.copy(nightUltraDimEnabled = enabled) }
+        }
+    }
+
+    fun setNightUltraDimLevel(level: Float) {
+        viewModelScope.launch {
+            userStore.updateAppSettings { it.copy(nightUltraDimLevel = level.coerceIn(0.20f, 0.72f)) }
+        }
+    }
+
+    fun setReduceVisualEffects(enabled: Boolean) {
+        viewModelScope.launch {
+            userStore.updateAppSettings { it.copy(reduceVisualEffects = enabled) }
+        }
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userStore.updateAppSettings { it.copy(hapticsEnabled = enabled) }
+        }
+    }
+
+    fun toggleVocalClarityBoost(enabled: Boolean) {
+        if (enabled) {
+            audioFx.applyStudioPreset(StudioEqPreset.VOCAL)
+            showToast("Claridad de voz activada")
+        } else {
+            audioFx.applyStudioPreset(StudioEqPreset.FLAT)
+            showToast("Claridad de voz desactivada")
+        }
+        schedulePersistEq()
     }
 
     fun setDefaultMp3Quality(quality: Mp3Quality) {

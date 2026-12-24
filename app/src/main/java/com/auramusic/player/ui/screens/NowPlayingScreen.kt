@@ -1,6 +1,7 @@
 package com.auramusic.player.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -119,6 +121,7 @@ import com.auramusic.player.ui.theme.TextMuted
 import com.auramusic.player.ui.theme.TextPrimary
 import com.auramusic.player.ui.theme.TextSecondary
 import com.auramusic.player.ui.viewmodel.PlaybackUiState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -132,12 +135,17 @@ fun NowPlayingScreen(
     eqEnabled: Boolean,
     eqPresetLabel: String,
     showLyrics: Boolean,
+    lyricsFontScale: Float = 1.0f,
+    highContrastText: Boolean = false,
+    reduceVisualEffects: Boolean = false,
     onToggleShowLyrics: () -> Unit,
     onCollapse: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    onSeekByDeltaMs: (Long) -> Unit,
+    onOpenDrivingMode: () -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -162,6 +170,14 @@ fun NowPlayingScreen(
     val scope = rememberCoroutineScope()
 
     var scrubbingPositionMs by remember(song.id) { mutableLongStateOf(-1L) }
+    var doubleTapSeekFeedback by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(doubleTapSeekFeedback) {
+        if (doubleTapSeekFeedback != null) {
+            delay(650L)
+            doubleTapSeekFeedback = null
+        }
+    }
 
     val dragOffsetY = remember { Animatable(0f) }
     val artworkSwipeX = remember { Animatable(0f) }
@@ -227,36 +243,38 @@ fun NowPlayingScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Atmospheric YouTube-style Ambient Mode color wash (softly diffuses around the cover onto opaque ObsidianBase)
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        ambientPrimary.copy(alpha = 0.44f),
-                        ambientPrimary.copy(alpha = 0.18f),
-                        Color.Transparent
+        // Atmospheric YouTube-style Ambient Mode color wash (disabled when reduceVisualEffects is active)
+        if (!reduceVisualEffects) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            ambientPrimary.copy(alpha = 0.44f),
+                            ambientPrimary.copy(alpha = 0.18f),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.42f, h * 0.34f),
+                        radius = w * 0.92f
                     ),
-                    center = Offset(w * 0.42f, h * 0.34f),
-                    radius = w * 0.92f
-                ),
-                radius = w * 0.92f,
-                center = Offset(w * 0.42f, h * 0.34f)
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        ambientSecondary.copy(alpha = 0.34f),
-                        ambientSecondary.copy(alpha = 0.12f),
-                        Color.Transparent
+                    radius = w * 0.92f,
+                    center = Offset(w * 0.42f, h * 0.34f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            ambientSecondary.copy(alpha = 0.34f),
+                            ambientSecondary.copy(alpha = 0.12f),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.65f, h * 0.46f),
+                        radius = w * 0.85f
                     ),
-                    center = Offset(w * 0.65f, h * 0.46f),
-                    radius = w * 0.85f
-                ),
-                radius = w * 0.85f,
-                center = Offset(w * 0.65f, h * 0.46f)
-            )
+                    radius = w * 0.85f,
+                    center = Offset(w * 0.65f, h * 0.46f)
+                )
+            }
         }
 
         Column(
@@ -314,6 +332,15 @@ fun NowPlayingScreen(
                     )
                 }
 
+                IconButton(onClick = onOpenDrivingMode) {
+                    Icon(
+                        imageVector = Icons.Rounded.DirectionsCar,
+                        contentDescription = "Modo controles grandes",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
                 IconButton(onClick = onOpenMoreOptions) {
                     Icon(
                         imageVector = Icons.Rounded.MoreVert,
@@ -343,18 +370,20 @@ fun NowPlayingScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             // YouTube Ambient Mode direct cover-art light bleed behind the album frame
-                            SongArtwork(
-                                request = song.artworkRequest,
-                                seed = song.id,
-                                modifier = Modifier
-                                    .fillMaxWidth(0.96f)
-                                    .aspectRatio(1f)
-                                    .offset { IntOffset((artworkSwipeX.value * 0.5f).roundToInt(), 0) }
-                                    .scale(artworkScale * 1.12f)
-                                    .blur(radius = 68.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
-                                    .alpha(0.62f),
-                                cornerRadius = 24.dp
-                            )
+                            if (!reduceVisualEffects) {
+                                SongArtwork(
+                                    request = song.artworkRequest,
+                                    seed = song.id,
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.96f)
+                                        .aspectRatio(1f)
+                                        .offset { IntOffset((artworkSwipeX.value * 0.5f).roundToInt(), 0) }
+                                        .scale(artworkScale * 1.12f)
+                                        .blur(radius = 68.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                                        .alpha(0.62f),
+                                    cornerRadius = 24.dp
+                                )
+                            }
 
                             Box(
                                 modifier = Modifier
@@ -371,9 +400,24 @@ fun NowPlayingScreen(
                                     .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
                                     .pointerInput(song.id) {
                                         detectTapGestures(
-                                            onDoubleTap = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                onToggleFavorite()
+                                            onDoubleTap = { tapOffset ->
+                                                val w = size.width.coerceAtLeast(1)
+                                                when {
+                                                    tapOffset.x < w * 0.36f -> {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onSeekByDeltaMs(-10_000L)
+                                                        doubleTapSeekFeedback = "−10 s"
+                                                    }
+                                                    tapOffset.x > w * 0.64f -> {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onSeekByDeltaMs(10_000L)
+                                                        doubleTapSeekFeedback = "+10 s"
+                                                    }
+                                                    else -> {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        onToggleFavorite()
+                                                    }
+                                                }
                                             }
                                         )
                                     }
@@ -410,6 +454,34 @@ fun NowPlayingScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     cornerRadius = 12.dp
                                 )
+
+                                this@Column.AnimatedVisibility(
+                                    visible = doubleTapSeekFeedback != null,
+                                    enter = fadeIn(),
+                                    exit = fadeOut(),
+                                    modifier = Modifier.align(
+                                        if (doubleTapSeekFeedback?.startsWith("+") == true) {
+                                            Alignment.CenterEnd
+                                        } else {
+                                            Alignment.CenterStart
+                                        }
+                                    )
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(horizontal = 18.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(ObsidianBase.copy(alpha = 0.85f))
+                                            .border(1.dp, GlassBorder, RoundedCornerShape(50))
+                                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = doubleTapSeekFeedback.orEmpty(),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = AuraAccent
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -418,6 +490,8 @@ fun NowPlayingScreen(
                             isFetching = playback.isFetchingLyrics,
                             positionMs = (playback.positionMs + playback.lyricsOffsetMs).coerceAtLeast(0L),
                             lyricsOffsetMs = playback.lyricsOffsetMs,
+                            fontScale = lyricsFontScale,
+                            highContrast = highContrastText,
                             onSeekTo = onSeekTo,
                             onFetchLyrics = onFetchLyrics,
                             onSelectLanguage = onSelectLyricsLanguage,
@@ -762,6 +836,8 @@ private fun LyricsPanel(
     isFetching: Boolean,
     positionMs: Long,
     lyricsOffsetMs: Long,
+    fontScale: Float,
+    highContrast: Boolean,
     onSeekTo: (Long) -> Unit,
     onFetchLyrics: () -> Unit,
     onSelectLanguage: (String) -> Unit,
@@ -907,15 +983,19 @@ private fun LyricsPanel(
         ) {
             itemsIndexed(lyrics.lines) { idx, line ->
                 val isCurrent = idx == activeIndex
+                val currentSp = (22f * fontScale).sp
+                val otherSp = (18f * fontScale).sp
                 Text(
                     text = line.text,
                     style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = if (isCurrent) 22.sp else 18.sp,
+                        fontSize = if (isCurrent) currentSp else otherSp,
+                        lineHeight = if (isCurrent) (28f * fontScale).sp else (24f * fontScale).sp,
                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold
                     ),
                     color = when {
                         !lyrics.isSynced -> TextPrimary
                         isCurrent -> Color.White
+                        highContrast -> Color.White.copy(alpha = 0.82f)
                         idx < activeIndex -> Color.White.copy(alpha = 0.45f)
                         else -> Color.White.copy(alpha = 0.58f)
                     },

@@ -13,8 +13,8 @@ android {
         applicationId = "com.auramusic.player"
         minSdk = 29
         targetSdk = 35
-        versionCode = 12
-        versionName = "6.1.1"
+        versionCode = 13
+        versionName = "6.2.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

@@ -151,13 +151,61 @@ class UserLibraryStore(private val context: Context) {
     }
 
     suspend fun addSongToPlaylist(playlistId: String, songId: Long) {
+        addSongsToPlaylist(playlistId, listOf(songId))
+    }
+
+    suspend fun addSongsToPlaylist(playlistId: String, newSongIds: List<Long>) {
+        if (newSongIds.isEmpty()) return
         update { state ->
             state.copy(
                 playlists = state.playlists.map { playlist ->
-                    if (playlist.id == playlistId && songId !in playlist.songIds) {
-                        playlist.copy(songIds = playlist.songIds + songId)
+                    if (playlist.id == playlistId) {
+                        val combined = (playlist.songIds + newSongIds).distinct()
+                        playlist.copy(songIds = combined)
                     } else {
                         playlist
+                    }
+                }
+            )
+        }
+    }
+
+    suspend fun replacePlaylistSongs(playlistId: String, orderedSongIds: List<Long>) {
+        update { state ->
+            state.copy(
+                playlists = state.playlists.map { pl ->
+                    if (pl.id == playlistId) pl.copy(songIds = orderedSongIds.distinct()) else pl
+                }
+            )
+        }
+    }
+
+    suspend fun duplicatePlaylist(playlistId: String): String? {
+        var createdId: String? = null
+        update { state ->
+            val source = state.playlists.firstOrNull { it.id == playlistId } ?: return@update state
+            val newId = UUID.randomUUID().toString()
+            createdId = newId
+            val copy = source.copy(
+                id = newId,
+                name = "${source.name} (Copia)",
+                createdAtMs = System.currentTimeMillis()
+            )
+            state.copy(playlists = listOf(copy) + state.playlists)
+        }
+        return createdId
+    }
+
+    suspend fun mergePlaylists(targetPlaylistId: String, sourcePlaylistId: String) {
+        if (targetPlaylistId == sourcePlaylistId) return
+        update { state ->
+            val source = state.playlists.firstOrNull { it.id == sourcePlaylistId } ?: return@update state
+            state.copy(
+                playlists = state.playlists.map { pl ->
+                    if (pl.id == targetPlaylistId) {
+                        pl.copy(songIds = (pl.songIds + source.songIds).distinct())
+                    } else {
+                        pl
                     }
                 }
             )
