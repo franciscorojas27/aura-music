@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -103,6 +104,7 @@ fun SettingsScreen(
     onDisconnectYouTube: () -> Unit,
     onClearDownloadHistory: () -> Unit,
     onToggleExcludedFolder: (String) -> Unit,
+    onOpenWifiTransfer: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit
 ) {
@@ -557,9 +559,16 @@ fun SettingsScreen(
                 }
             }
 
-            // Library Excluded Folders
+            // Library Excluded Folders & Wi-Fi PC Transfer
             item(key = "sec_folders") {
                 SettingsCard(title = "Biblioteca") {
+                    SettingsActionRow(
+                        icon = Icons.Rounded.Wifi,
+                        title = "Transferencia Wi-Fi desde PC",
+                        subtitle = "Pasa archivos MP3, FLAC o .lrc sin cable desde tu navegador",
+                        onClick = onOpenWifiTransfer
+                    )
+                    HorizontalDivider(color = DividerSubtle)
                     SettingsActionRow(
                         icon = Icons.Rounded.FolderOff,
                         title = "Carpetas ocultas",

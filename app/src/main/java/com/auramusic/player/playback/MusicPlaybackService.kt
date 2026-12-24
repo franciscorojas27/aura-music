@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.service.quicksettings.TileService
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -105,10 +106,12 @@ class MusicPlaybackService : MediaLibraryService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                syncQuickTileSnapshot(player)
                 pushWidgetUpdate(player)
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                syncQuickTileSnapshot(player)
                 pushWidgetUpdate(player)
             }
         })
@@ -189,7 +192,27 @@ class MusicPlaybackService : MediaLibraryService() {
             release()
             mediaLibrarySession = null
         }
+        hasActiveQueue = false
+        lastKnownIsPlaying = false
+        runCatching {
+            TileService.requestListeningState(
+                applicationContext,
+                ComponentName(applicationContext, AuraQuickSettingsTileService::class.java)
+            )
+        }
         super.onDestroy()
+    }
+
+    private fun syncQuickTileSnapshot(player: Player) {
+        hasActiveQueue = player.mediaItemCount > 0
+        lastKnownIsPlaying = player.isPlaying
+        lastKnownTitle = player.currentMediaItem?.mediaMetadata?.title?.toString()?.takeIf { it.isNotBlank() }
+        runCatching {
+            TileService.requestListeningState(
+                applicationContext,
+                ComponentName(applicationContext, AuraQuickSettingsTileService::class.java)
+            )
+        }
     }
 
     private fun hasAnyPlacedWidgets(): Boolean {
@@ -394,6 +417,10 @@ class MusicPlaybackService : MediaLibraryService() {
         const val ACTION_WIDGET_NEXT = "com.auramusic.player.ACTION_WIDGET_NEXT"
         const val ACTION_WIDGET_PREV = "com.auramusic.player.ACTION_WIDGET_PREV"
         const val ACTION_WIDGET_TOGGLE_FAVORITE = "com.auramusic.player.ACTION_WIDGET_TOGGLE_FAVORITE"
+
+        @Volatile var hasActiveQueue: Boolean = false
+        @Volatile var lastKnownIsPlaying: Boolean = false
+        @Volatile var lastKnownTitle: String? = null
 
         private const val ROOT_ID = "aura_auto_root"
         private const val NODE_ALL_SONGS = "aura_auto_all"

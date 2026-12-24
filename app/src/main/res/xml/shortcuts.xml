@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="play_favorites"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_favorites"
+        android:shortcutShortLabel="@string/shortcut_favorites_short"
+        android:shortcutLongLabel="@string/shortcut_favorites_long">
+        <intent
+            android:action="com.auramusic.player.SHORTCUT_PLAY_FAVORITES"
+            android:targetPackage="com.auramusic.player"
+            android:targetClass="com.auramusic.player.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="open_downloads"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_downloads"
+        android:shortcutShortLabel="@string/shortcut_downloads_short"
+        android:shortcutLongLabel="@string/shortcut_downloads_long">
+        <intent
+            android:action="com.auramusic.player.SHORTCUT_OPEN_DOWNLOADS"
+            android:targetPackage="com.auramusic.player"
+            android:targetClass="com.auramusic.player.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="driving_mode"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_driving"
+        android:shortcutShortLabel="@string/shortcut_driving_short"
+        android:shortcutLongLabel="@string/shortcut_driving_long">
+        <intent
+            android:action="com.auramusic.player.SHORTCUT_DRIVING_MODE"
+            android:targetPackage="com.auramusic.player"
+            android:targetClass="com.auramusic.player.MainActivity" />
+    </shortcut>
+</shortcuts>

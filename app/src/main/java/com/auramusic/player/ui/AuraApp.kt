@@ -96,6 +96,7 @@ import com.auramusic.player.ui.screens.SongsTab
 import com.auramusic.player.ui.screens.SpeedAndPitchBottomSheet
 import com.auramusic.player.ui.screens.StudioEqualizerScreen
 import com.auramusic.player.ui.screens.TagEditorDialog
+import com.auramusic.player.ui.screens.WifiTransferOverlay
 import com.auramusic.player.ui.screens.YouTubeLoginOverlay
 import com.auramusic.player.ui.screens.resolvePlaylistArtwork
 import com.auramusic.player.ui.theme.AuraAccent
@@ -129,6 +130,7 @@ fun AuraApp(viewModel: PlayerViewModel) {
     val downloadsState by viewModel.downloadsState.collectAsStateWithLifecycle()
     val downloadUrlInput by viewModel.downloadUrlInput.collectAsStateWithLifecycle()
     val openDownloadsTabSignal by viewModel.openDownloadsTabSignal.collectAsStateWithLifecycle()
+    val openDrivingModeSignal by viewModel.openDrivingModeSignal.collectAsStateWithLifecycle()
     val appSettings by viewModel.appSettings.collectAsStateWithLifecycle()
     val allDeviceFolders by viewModel.allDeviceFolders.collectAsStateWithLifecycle()
     val downloadHistoryCount by viewModel.downloadHistoryCount.collectAsStateWithLifecycle()
@@ -227,6 +229,7 @@ fun AuraApp(viewModel: PlayerViewModel) {
     var drivingModeOpen by remember { mutableStateOf(false) }
     var fullScreenLyricsOpen by remember { mutableStateOf(false) }
     var youTubeLoginOpen by remember { mutableStateOf(false) }
+    var wifiTransferOpen by remember { mutableStateOf(false) }
     var detailBatchAddPlaylistId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(nowPlayingExpanded, playback.currentSong?.id) {
@@ -242,7 +245,7 @@ fun AuraApp(viewModel: PlayerViewModel) {
         fullScreenLyricsOpen ||
             (nowPlayingExpanded && nowPlayingLyricsVisible &&
                 !equalizerScreenOpen && !settingsScreenOpen && !statsScreenOpen &&
-                !playlistManagerOpen && !drivingModeOpen && !youTubeLoginOpen)
+                !playlistManagerOpen && !drivingModeOpen && !youTubeLoginOpen && !wifiTransferOpen)
         )
     val keepScreenOn = shouldKeepScreenOn(
         isViewingLyrics = isViewingLyrics,
@@ -396,6 +399,19 @@ fun AuraApp(viewModel: PlayerViewModel) {
             playlistManagerOpen = false
             drivingModeOpen = false
             fullScreenLyricsOpen = false
+            wifiTransferOpen = false
+        }
+    }
+
+    LaunchedEffect(openDrivingModeSignal) {
+        if (openDrivingModeSignal > 0L) {
+            settingsScreenOpen = false
+            equalizerScreenOpen = false
+            statsScreenOpen = false
+            playlistManagerOpen = false
+            fullScreenLyricsOpen = false
+            wifiTransferOpen = false
+            drivingModeOpen = true
         }
     }
 
@@ -441,11 +457,12 @@ fun AuraApp(viewModel: PlayerViewModel) {
     }
 
     BackHandler(
-        enabled = youTubeLoginOpen || drivingModeOpen || fullScreenLyricsOpen ||
+        enabled = wifiTransferOpen || youTubeLoginOpen || drivingModeOpen || fullScreenLyricsOpen ||
             playlistManagerOpen || statsScreenOpen || settingsScreenOpen ||
             equalizerScreenOpen || nowPlayingExpanded || activeDetail != null
     ) {
         when {
+            wifiTransferOpen -> wifiTransferOpen = false
             youTubeLoginOpen -> youTubeLoginOpen = false
             drivingModeOpen -> drivingModeOpen = false
             fullScreenLyricsOpen -> fullScreenLyricsOpen = false
@@ -751,7 +768,7 @@ fun AuraApp(viewModel: PlayerViewModel) {
                             highContrastText = appSettings.highContrastText,
                             reduceVisualEffects = appSettings.reduceVisualEffects ||
                                 fullScreenLyricsOpen || equalizerScreenOpen ||
-                                settingsScreenOpen || drivingModeOpen,
+                                settingsScreenOpen || drivingModeOpen || wifiTransferOpen,
                             onToggleShowLyrics = { nowPlayingLyricsVisible = !nowPlayingLyricsVisible },
                             onCollapse = { nowPlayingExpanded = false },
                             onTogglePlayPause = viewModel::togglePlayPause,
@@ -798,7 +815,8 @@ fun AuraApp(viewModel: PlayerViewModel) {
                         onFetchLyrics = viewModel::fetchLyricsForCurrentSong,
                         onSelectLanguage = viewModel::selectLyricsLanguage,
                         onAdjustOffsetMs = viewModel::adjustCurrentLyricsOffset,
-                        onResetOffset = viewModel::resetCurrentLyricsOffset
+                        onResetOffset = viewModel::resetCurrentLyricsOffset,
+                        onShowMessage = viewModel::showUserMessage
                     )
                 }
 
@@ -913,8 +931,22 @@ fun AuraApp(viewModel: PlayerViewModel) {
                         onDisconnectYouTube = viewModel::disconnectYouTubeSession,
                         onClearDownloadHistory = viewModel::clearDownloadHistory,
                         onToggleExcludedFolder = viewModel::toggleExcludedFolder,
+                        onOpenWifiTransfer = { wifiTransferOpen = true },
                         onExportBackup = { exportBackupLauncher.launch("aura_music_backup.json") },
                         onImportBackup = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) }
+                    )
+                }
+
+                // 100% Opaque Full-Screen Local Wi-Fi PC Transfer Overlay
+                AnimatedVisibility(
+                    visible = wifiTransferOpen,
+                    enter = slideInVertically(initialOffsetY = { it }),
+                    exit = slideOutVertically(targetOffsetY = { it })
+                ) {
+                    WifiTransferOverlay(
+                        onClose = { wifiTransferOpen = false },
+                        onLibraryUpdated = { viewModel.scanLibrary() },
+                        onStatusMessage = viewModel::showUserMessage
                     )
                 }
 

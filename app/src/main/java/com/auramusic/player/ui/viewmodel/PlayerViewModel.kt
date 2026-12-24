@@ -177,6 +177,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _openDownloadsTabSignal = MutableStateFlow(0L)
     val openDownloadsTabSignal: StateFlow<Long> = _openDownloadsTabSignal.asStateFlow()
 
+    private val _openDrivingModeSignal = MutableStateFlow(0L)
+    val openDrivingModeSignal: StateFlow<Long> = _openDrivingModeSignal.asStateFlow()
+
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
@@ -2029,5 +2032,62 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         mediaController?.release()
         mediaController = null
         super.onCleared()
+    }
+
+    fun showUserMessage(message: String) {
+        _toastMessage.value = message
+    }
+
+    fun handleShortcutOpenDownloads() {
+        _openDownloadsTabSignal.value = System.currentTimeMillis()
+    }
+
+    fun handleShortcutPlayFavorites() {
+        viewModelScope.launch {
+            _hasLoadedOnce.first { it }
+            val state = libraryState.value
+            val favSongs = state.allSongs.filter { it.id in state.favoriteIds }
+            when {
+                favSongs.isNotEmpty() -> {
+                    playSongList(favSongs, 0, shuffle = false)
+                    _toastMessage.value = "Reproduciendo tus Favoritas"
+                }
+                state.allSongs.isNotEmpty() -> {
+                    playSongList(state.allSongs, 0, shuffle = true)
+                    _toastMessage.value = "Aún sin favoritas • Reproduciendo biblioteca"
+                }
+            }
+        }
+    }
+
+    fun handleShortcutDrivingMode() {
+        viewModelScope.launch {
+            _hasLoadedOnce.first { it }
+            val current = _playback.value.currentSong
+            if (current == null) {
+                val songs = libraryState.value.allSongs
+                if (songs.isNotEmpty()) {
+                    playSongList(songs, 0, shuffle = false)
+                }
+            } else if (!_playback.value.isPlaying) {
+                togglePlayPause()
+            }
+            _openDrivingModeSignal.value = System.currentTimeMillis()
+        }
+    }
+
+    fun handleShortcutPlayResume() {
+        viewModelScope.launch {
+            _hasLoadedOnce.first { it }
+            val controller = mediaController
+            if (controller != null && controller.mediaItemCount > 0) {
+                if (!controller.isPlaying) controller.play()
+            } else {
+                val songs = libraryState.value.allSongs
+                if (songs.isNotEmpty()) {
+                    playSongList(songs, 0, shuffle = false)
+                }
+            }
+        }
     }
 }

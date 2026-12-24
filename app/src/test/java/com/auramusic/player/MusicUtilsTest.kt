@@ -14,6 +14,7 @@ import com.auramusic.player.data.model.formatDurationMs
 import com.auramusic.player.data.model.generateWaveformSilhouette
 import com.auramusic.player.data.model.shouldKeepScreenOn
 import com.auramusic.player.data.repository.MusicRepository
+import com.auramusic.player.data.transfer.WifiTransferServer
 import com.auramusic.player.download.CatalogAlbumItem
 import com.auramusic.player.download.LyricsFetcher
 import com.auramusic.player.download.MusicCatalogResolver
@@ -613,5 +614,17 @@ class MusicUtilsTest {
         assertTrue(signatureRed != AuraIvory)
         assertTrue(signatureRed.red > signatureRed.blue)
         assertTrue(ambientRed.red > ambientRed.blue)
+    }
+
+    @Test
+    fun wifiTransferServer_sanitizesFilenamesAndResolvesMimeTypes() {
+        assertEquals("01_Track_Name.flac", WifiTransferServer.sanitizeFileName("../../music/01:Track*Name.flac"))
+        assertEquals("song.mp3", WifiTransferServer.sanitizeFileName("C:\\Users\\PC\\Music\\song.mp3"))
+        assertEquals("audio/mpeg", WifiTransferServer.mimeTypeForExtension("mp3"))
+        assertEquals("audio/flac", WifiTransferServer.mimeTypeForExtension("FLAC"))
+        assertEquals("text/plain", WifiTransferServer.mimeTypeForExtension("lrc"))
+        assertTrue("flac" in WifiTransferServer.ALLOWED_EXTENSIONS)
+        assertTrue("lrc" in WifiTransferServer.ALLOWED_EXTENSIONS)
+        assertFalse("exe" in WifiTransferServer.ALLOWED_EXTENSIONS)
     }
 }

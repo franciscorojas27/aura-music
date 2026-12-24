@@ -52,6 +52,25 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            ACTION_SHORTCUT_PLAY_FAVORITES -> {
+                viewModel.handleShortcutPlayFavorites()
+            }
+            ACTION_SHORTCUT_OPEN_DOWNLOADS -> {
+                viewModel.handleShortcutOpenDownloads()
+            }
+            ACTION_SHORTCUT_DRIVING_MODE -> {
+                viewModel.handleShortcutDrivingMode()
+            }
+            ACTION_SHORTCUT_PLAY_RESUME -> {
+                viewModel.handleShortcutPlayResume()
+            }
         }
+    }
+
+    companion object {
+        const val ACTION_SHORTCUT_PLAY_FAVORITES = "com.auramusic.player.SHORTCUT_PLAY_FAVORITES"
+        const val ACTION_SHORTCUT_OPEN_DOWNLOADS = "com.auramusic.player.SHORTCUT_OPEN_DOWNLOADS"
+        const val ACTION_SHORTCUT_DRIVING_MODE = "com.auramusic.player.SHORTCUT_DRIVING_MODE"
+        const val ACTION_SHORTCUT_PLAY_RESUME = "com.auramusic.player.SHORTCUT_PLAY_RESUME"
     }
 }

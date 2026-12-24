@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Aura Music</string>
+    <string name="shortcut_favorites_short">Favoritas</string>
+    <string name="shortcut_favorites_long">Reproducir Favoritas</string>
+    <string name="shortcut_downloads_short">Descargar</string>
+    <string name="shortcut_downloads_long">Descargar música</string>
+    <string name="shortcut_driving_short">Conducción</string>
+    <string name="shortcut_driving_long">Modo Conducción</string>
 </resources>

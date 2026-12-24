@@ -1,7 +1,10 @@
 package com.auramusic.player.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +32,7 @@ import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,7 +40,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +66,7 @@ import com.auramusic.player.ui.theme.TextSecondary
 import com.auramusic.player.ui.viewmodel.PlaybackUiState
 import java.util.Locale
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FullScreenLyricsOverlay(
     playback: PlaybackUiState,
@@ -71,12 +79,17 @@ fun FullScreenLyricsOverlay(
     onFetchLyrics: () -> Unit,
     onSelectLanguage: (String) -> Unit,
     onAdjustOffsetMs: (Long) -> Unit,
-    onResetOffset: () -> Unit
+    onResetOffset: () -> Unit,
+    onShowMessage: (String) -> Unit = {}
 ) {
     val song = playback.currentSong ?: return
     val lyrics = playback.lyrics
     val palette = LocalAuraPalette.current
     val listState = rememberLazyListState()
+
+    var cardSelectionMode by remember(song.id) { mutableStateOf(false) }
+    var selectedLineIndices by remember(song.id) { mutableStateOf<Set<Int>>(emptySet()) }
+    var showCardPreview by remember(song.id) { mutableStateOf(false) }
 
     val topBlend = lerp(palette.deepBackdrop, ObsidianBase, 0.35f)
     val bottomBlend = ObsidianBase
@@ -125,12 +138,28 @@ fun FullScreenLyricsOverlay(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = song.artist,
+                        text = if (cardSelectionMode) "Toca 1 a 4 versos para tu tarjeta" else song.artist,
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
+                        color = if (cardSelectionMode) AuraAccent else TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+
+                if (lyrics != null && lyrics.lines.isNotEmpty() && !cardSelectionMode) {
+                    IconButton(
+                        onClick = {
+                            cardSelectionMode = true
+                            val initialIdx = if (activeIndex in lyrics.lines.indices) activeIndex else 0
+                            selectedLineIndices = setOf(initialIdx)
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = "Crear tarjeta de letra",
+                            tint = TextPrimary
+                        )
+                    }
                 }
 
                 val sizeLabel = when {
@@ -301,16 +330,19 @@ fun FullScreenLyricsOverlay(
                     ) {
                         itemsIndexed(lyrics.lines) { idx, line ->
                             val isCurrent = idx == activeIndex
+                            val isSelected = idx in selectedLineIndices
                             val activeSize = (27f * lyricsFontScale).sp
                             val inactiveSize = (21f * lyricsFontScale).sp
                             Text(
                                 text = line.text,
                                 style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontSize = if (isCurrent) activeSize else inactiveSize,
-                                    lineHeight = if (isCurrent) (35f * lyricsFontScale).sp else (29f * lyricsFontScale).sp,
-                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold
+                                    fontSize = if (isCurrent && !cardSelectionMode) activeSize else inactiveSize,
+                                    lineHeight = if (isCurrent && !cardSelectionMode) (35f * lyricsFontScale).sp else (29f * lyricsFontScale).sp,
+                                    fontWeight = if (isCurrent || isSelected) FontWeight.Bold else FontWeight.SemiBold
                                 ),
                                 color = when {
+                                    cardSelectionMode && isSelected -> Color.White
+                                    cardSelectionMode -> Color.White.copy(alpha = 0.52f)
                                     !lyrics.isSynced -> TextPrimary
                                     isCurrent -> Color.White
                                     highContrastText -> Color.White.copy(alpha = 0.84f)
@@ -319,64 +351,154 @@ fun FullScreenLyricsOverlay(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable(enabled = lyrics.isSynced) {
-                                        val seekTarget = (line.timeMs - playback.lyricsOffsetMs).coerceAtLeast(0L)
-                                        onSeekTo(seekTarget)
-                                    }
-                                    .padding(vertical = 3.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .then(
+                                        if (cardSelectionMode && isSelected) {
+                                            Modifier
+                                                .background(Color.White.copy(alpha = 0.14f))
+                                                .border(1.dp, AuraAccent.copy(alpha = 0.75f), RoundedCornerShape(12.dp))
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (cardSelectionMode) {
+                                                selectedLineIndices = if (idx in selectedLineIndices) {
+                                                    selectedLineIndices - idx
+                                                } else if (selectedLineIndices.size < 4) {
+                                                    selectedLineIndices + idx
+                                                } else {
+                                                    onShowMessage("Máximo 4 versos por tarjeta")
+                                                    selectedLineIndices
+                                                }
+                                            } else if (lyrics.isSynced) {
+                                                val seekTarget = (line.timeMs - playback.lyricsOffsetMs).coerceAtLeast(0L)
+                                                onSeekTo(seekTarget)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            if (!cardSelectionMode) {
+                                                cardSelectionMode = true
+                                                selectedLineIndices = setOf(idx)
+                                            }
+                                        }
+                                    )
+                                    .padding(horizontal = if (cardSelectionMode) 12.dp else 0.dp, vertical = if (cardSelectionMode) 8.dp else 3.dp)
                             )
                         }
                     }
                 }
             }
 
-            // Compact Bottom Playback Bar
-            val dur = playback.durationMs.coerceAtLeast(1L)
-            val progress = (playback.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 6.dp)
-            ) {
-                SoftTrackScrubber(
-                    progress = progress,
-                    onSeekPreview = {},
-                    onSeekFinished = { frac -> onSeekTo((frac * dur).toLong()) }
-                )
+            // Compact Bottom Playback Bar OR Lyric Card Selection Bar
+            if (cardSelectionMode && lyrics != null) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = formatDurationMs(playback.positionMs),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary
-                    )
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(Color.White)
-                            .clickable(onClick = onTogglePlayPause),
-                        contentAlignment = Alignment.Center
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .clickable {
+                                cardSelectionMode = false
+                                selectedLineIndices = emptySet()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
                     ) {
-                        Icon(
-                            imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (playback.isPlaying) "Pausar" else "Reproducir",
-                            tint = Color(0xFF121212),
-                            modifier = Modifier.size(28.dp)
-                        )
+                        Text("Cancelar", style = MaterialTheme.typography.labelLarge, color = TextPrimary)
                     }
+
                     Text(
-                        text = formatDurationMs(playback.durationMs),
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "${selectedLineIndices.size}/4 versos",
+                        style = MaterialTheme.typography.labelMedium,
                         color = TextSecondary
                     )
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selectedLineIndices.isNotEmpty()) AuraAccent else Color.White.copy(alpha = 0.12f))
+                            .clickable(enabled = selectedLineIndices.isNotEmpty()) {
+                                showCardPreview = true
+                            }
+                            .padding(horizontal = 18.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = "Crear tarjeta",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selectedLineIndices.isNotEmpty()) Color(0xFF0A0A0A) else TextMuted
+                        )
+                    }
+                }
+            } else {
+                val dur = playback.durationMs.coerceAtLeast(1L)
+                val progress = (playback.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 6.dp)
+                ) {
+                    SoftTrackScrubber(
+                        progress = progress,
+                        onSeekPreview = {},
+                        onSeekFinished = { frac -> onSeekTo((frac * dur).toLong()) }
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = formatDurationMs(playback.positionMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                                .clickable(onClick = onTogglePlayPause),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (playback.isPlaying) "Pausar" else "Reproducir",
+                                tint = Color(0xFF121212),
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                        Text(
+                            text = formatDurationMs(playback.durationMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                    }
                 }
             }
+        }
+
+        if (showCardPreview && lyrics != null && selectedLineIndices.isNotEmpty()) {
+            val chosenLines = selectedLineIndices.sorted().mapNotNull { idx ->
+                lyrics.lines.getOrNull(idx)?.text
+            }
+            LyricCardPreviewOverlay(
+                song = song,
+                selectedLines = chosenLines,
+                palette = palette,
+                onClose = {
+                    showCardPreview = false
+                    cardSelectionMode = false
+                    selectedLineIndices = emptySet()
+                },
+                onStatusMessage = onShowMessage
+            )
         }
     }
 }
