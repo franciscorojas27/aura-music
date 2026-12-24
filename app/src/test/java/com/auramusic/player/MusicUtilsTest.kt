@@ -627,4 +627,71 @@ class MusicUtilsTest {
         assertTrue("lrc" in WifiTransferServer.ALLOWED_EXTENSIONS)
         assertFalse("exe" in WifiTransferServer.ALLOWED_EXTENSIONS)
     }
+
+    @Test
+    fun studioAudioAndLyricsMatching_neverMixTracksSharingStopWordsOrAccents() {
+        val candidates = listOf(
+            YouTubeSearchFetcher.RawVideoItem(
+                videoId = "WRONG_SONG_ID",
+                rawTitle = "El Club",
+                rawOwner = "Bad Bunny - Topic",
+                durationSec = 205L,
+                thumbnailUrl = ""
+            ),
+            YouTubeSearchFetcher.RawVideoItem(
+                videoId = "RIGHT_SONG_ID",
+                rawTitle = "El Apagon (Official Audio)",
+                rawOwner = "Bad Bunny",
+                durationSec = 201L,
+                thumbnailUrl = ""
+            )
+        )
+        val picked = YouTubeSearchFetcher.pickBestStudioCandidate(
+            rawItems = candidates,
+            normTargetTitle = "el apagon",
+            sigTitleTokens = setOf("apagon"),
+            artistTokens = setOf("bad", "bunny"),
+            targetDurationSec = 201L
+        )
+        assertEquals("RIGHT_SONG_ID", picked)
+
+        // When only a different song by the same artist is returned, return null instead of wrong audio
+        val onlyWrong = listOf(candidates.first())
+        val rejected = YouTubeSearchFetcher.pickBestStudioCandidate(
+            rawItems = onlyWrong,
+            normTargetTitle = "el apagon",
+            sigTitleTokens = setOf("apagon"),
+            artistTokens = setOf("bad", "bunny"),
+            targetDurationSec = 205L
+        )
+        assertNull(rejected)
+
+        // LRCLIB must never attach synced lyrics from "La Santa" to "La Canción"
+        val lrcJson = """
+            [
+              {"trackName":"La Santa","artistName":"Bad Bunny","duration":242,"syncedLyrics":"[00:10.00]Wrong synced song"},
+              {"trackName":"La Cancion","artistName":"Bad Bunny & J Balvin","duration":242,"syncedLyrics":"[00:10.00]Right synced song"}
+            ]
+        """.trimIndent()
+        val pickedLrc = LyricsFetcher.pickBestSearchCandidate(
+            rawJson = lrcJson,
+            targetTitle = "La Canción",
+            targetArtist = "Bad Bunny",
+            durationSec = 242L
+        )
+        assertNotNull(pickedLrc)
+        assertEquals("[00:10.00]Right synced song", pickedLrc!!.first)
+
+        val wrongOnlyLrc = """
+            [{"trackName":"La Santa","artistName":"Bad Bunny","duration":242,"syncedLyrics":"[00:10.00]Wrong synced song"}]
+        """.trimIndent()
+        assertNull(
+            LyricsFetcher.pickBestSearchCandidate(
+                rawJson = wrongOnlyLrc,
+                targetTitle = "La Canción",
+                targetArtist = "Bad Bunny",
+                durationSec = 242L
+            )
+        )
+    }
 }

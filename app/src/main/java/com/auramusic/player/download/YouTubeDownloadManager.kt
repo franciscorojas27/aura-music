@@ -925,17 +925,29 @@ class YouTubeDownloadManager(private val context: Context) {
                 )
             }
 
+            val isOfficialCatalogTrack = !task.albumName.isNullOrBlank()
             val finalMp3File = enrichMp3WithCleanCatalogTags(rawMp3File, stagingDir, activeTask)
             val savedMeta = saveMp3ToMediaStore(finalMp3File.first, finalMp3File.second)
 
             var lyricsBadge: String? = null
             if (settings.autoDownloadLyrics) {
-                val (ytEsLrc, ytEnLrc) = LyricsFetcher.extractSubtitleFilesFromDir(stagingDir)
+                // Only trust YouTube subtitles if track duration is close to expected (avoids mismatched subs)
+                val durationMatchesExpected = task.durationSec <= 15L ||
+                    kotlin.math.abs((savedMeta.durationMs / 1000L) - task.durationSec) <= 18L
+                val (ytEsLrc, ytEnLrc) = if (durationMatchesExpected) {
+                    LyricsFetcher.extractSubtitleFilesFromDir(stagingDir)
+                } else {
+                    null to null
+                }
                 val bundle = runCatching {
                     LyricsFetcher.fetchLyricsBundle(
                         rawTitle = savedMeta.title,
                         rawArtist = savedMeta.artist,
-                        durationSec = savedMeta.durationMs / 1000L,
+                        durationSec = if (isOfficialCatalogTrack && task.durationSec > 15L) {
+                            task.durationSec
+                        } else {
+                            savedMeta.durationMs / 1000L
+                        },
                         youtubeSpanishLrc = ytEsLrc,
                         youtubeEnglishLrc = ytEnLrc
                     )
@@ -1223,11 +1235,20 @@ class YouTubeDownloadManager(private val context: Context) {
             }
         }
 
-        val cleaned = LyricsFetcher.cleanTrackMetadata(task.title, task.artist)
-        var cleanTitle = cleaned.title.ifBlank { task.title }
-        var cleanArtist = cleaned.artist.ifBlank {
-            task.artist.replace(Regex("""\s*-\s*Topic$""", RegexOption.IGNORE_CASE), "").trim()
-                .ifBlank { "Artista desconocido" }
+        val isOfficialCatalogTrack = !task.albumName.isNullOrBlank()
+        var cleanTitle: String
+        var cleanArtist: String
+        if (isOfficialCatalogTrack) {
+            // Preserve exact official catalog title & artist (never split titles containing " - ")
+            cleanTitle = task.title.trim().ifBlank { "Sin título" }
+            cleanArtist = task.artist.trim().ifBlank { "Artista desconocido" }
+        } else {
+            val cleaned = LyricsFetcher.cleanTrackMetadata(task.title, task.artist)
+            cleanTitle = cleaned.title.ifBlank { task.title }
+            cleanArtist = cleaned.artist.ifBlank {
+                task.artist.replace(Regex("""\s*-\s*Topic$""", RegexOption.IGNORE_CASE), "").trim()
+                    .ifBlank { "Artista desconocido" }
+            }
         }
         var cleanAlbum = task.albumName?.takeIf { it.isNotBlank() }
         var cleanYear = task.year

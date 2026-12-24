@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.abs
 
@@ -68,7 +69,8 @@ object YouTubeSearchFetcher {
 
     /**
      * Resolves a clean catalog track (Title + Artist + Album + exact studio duration)
-     * into the single best studio-audio YouTube videoId & URL, avoiding music videos with intros/skits.
+     * into the single best studio-audio YouTube videoId & URL, avoiding music videos with intros/skits
+     * and strictly verifying title + artist match so tracks from the same album/artist are never mixed up.
      */
     suspend fun resolveBestStudioAudioVideo(
         title: String,
@@ -80,100 +82,157 @@ object YouTubeSearchFetcher {
         val cleanArtist = artist.trim()
         if (cleanTitle.isEmpty()) return@withContext null
 
+        val strippedTitle = stripFeaturedCredits(cleanTitle)
         val queries = buildList {
             if (cleanArtist.isNotEmpty()) {
-                add("$cleanArtist - $cleanTitle topic")
-                add("$cleanArtist - $cleanTitle official audio")
+                add("\"$cleanArtist\" \"$strippedTitle\" audio")
+                add("$cleanArtist - $strippedTitle topic")
+                add("$cleanArtist - $strippedTitle official audio")
             } else {
-                add("$cleanTitle official audio")
+                add("$strippedTitle official audio")
             }
-        }
+        }.distinct()
 
-        val titleLower = cleanTitle.lowercase(Locale.ROOT)
+        val normTargetTitle = normalizeAscii(strippedTitle)
+        val titleLower = normTargetTitle
         val wantsLive = titleLower.contains("live") || titleLower.contains("vivo")
         val wantsSlowed = titleLower.contains("slowed") || titleLower.contains("sped")
         val wantsRemix = titleLower.contains("remix")
-        val titleTokens = tokenize(cleanTitle)
-        val artistTokens = tokenize(cleanArtist)
+        val wantsInstrumental = titleLower.contains("instrumental")
+
+        val allTitleTokens = tokenize(strippedTitle, dropStopWords = false)
+        val sigTitleTokens = tokenize(strippedTitle, dropStopWords = true).ifEmpty { allTitleTokens }
+        val artistTokens = tokenize(cleanArtist, dropStopWords = true).ifEmpty { tokenize(cleanArtist, dropStopWords = false) }
+        val normAlbum = album?.let { normalizeAscii(it) }.orEmpty()
 
         for (q in queries) {
             val encoded = URLEncoder.encode(q, "UTF-8")
             val html = httpGet("https://www.youtube.com/results?search_query=$encoded&sp=EgIQAQ%3D%3D&hl=es")
                 ?: continue
-            val rawItems = parseRawRenderers(html, maxScan = 16)
+            val rawItems = parseRawRenderers(html, maxScan = 18)
             if (rawItems.isEmpty()) continue
 
-            var bestScore = Int.MIN_VALUE
-            var bestId: String? = null
-
-            for (item in rawItems) {
-                val rawLow = item.rawTitle.lowercase(Locale.ROOT)
-                val ownerLow = item.rawOwner.lowercase(Locale.ROOT)
-
-                if (hardJunkVideoRegex.containsMatchIn(rawLow)) continue
-                if (item.durationSec !in 20L..2400L) continue
-
-                val candTokens = tokenize("${item.rawTitle} ${item.rawOwner}")
-                val titleHits = titleTokens.count { it in candTokens }
-                if (titleTokens.isNotEmpty() && titleHits == 0) continue
-
-                var score = titleHits * 24
-                if (artistTokens.isNotEmpty()) {
-                    score += artistTokens.count { it in candTokens } * 18
-                }
-
-                // Strongly prefer official "- Topic" auto-generated album audio uploads
-                if (ownerLow.contains("- topic") || ownerLow.endsWith("topic")) {
-                    score += 75
-                }
-                if (audioQualityIndicatorRegex.containsMatchIn(rawLow)) {
-                    score += 32
-                }
-
-                // Penalize music videos with skits/intros and non-studio variants
-                if (videoNoiseIndicatorRegex.containsMatchIn(rawLow)) {
-                    score -= 50
-                }
-                if (!wantsLive && (rawLow.contains(" live") || rawLow.contains("en vivo") || rawLow.contains("(live"))) {
-                    score -= 65
-                }
-                if (!wantsSlowed && (rawLow.contains("slowed") || rawLow.contains("sped up") || rawLow.contains("nightcore"))) {
-                    score -= 80
-                }
-                if (!wantsRemix && rawLow.contains("remix")) {
-                    score -= 45
-                }
-                if (rawLow.contains("cover") && !titleLower.contains("cover")) {
-                    score -= 65
-                }
-
-                // Exact studio duration matching eliminates music videos with long acting intros/outros
-                if (targetDurationSec > 15L) {
-                    val diff = abs(item.durationSec - targetDurationSec)
-                    score += when {
-                        diff <= 3L -> 65
-                        diff <= 8L -> 40
-                        diff <= 16L -> 10
-                        diff <= 30L -> -25
-                        else -> -85
-                    }
-                }
-
-                if (!album.isNullOrBlank() && rawLow.contains(album.lowercase(Locale.ROOT))) {
-                    score += 15
-                }
-
-                if (score > bestScore) {
-                    bestScore = score
-                    bestId = item.videoId
-                }
-            }
-
-            if (bestId != null && bestScore >= 25) {
-                return@withContext bestId to "https://www.youtube.com/watch?v=$bestId"
+            val winner = pickBestStudioCandidate(
+                rawItems = rawItems,
+                normTargetTitle = normTargetTitle,
+                sigTitleTokens = sigTitleTokens,
+                artistTokens = artistTokens,
+                normAlbum = normAlbum,
+                targetDurationSec = targetDurationSec,
+                wantsLive = wantsLive,
+                wantsSlowed = wantsSlowed,
+                wantsRemix = wantsRemix,
+                wantsInstrumental = wantsInstrumental
+            )
+            if (winner != null) {
+                return@withContext winner to "https://www.youtube.com/watch?v=$winner"
             }
         }
         null
+    }
+
+    internal fun pickBestStudioCandidate(
+        rawItems: List<RawVideoItem>,
+        normTargetTitle: String,
+        sigTitleTokens: Set<String>,
+        artistTokens: Set<String>,
+        normAlbum: String = "",
+        targetDurationSec: Long = 0L,
+        wantsLive: Boolean = false,
+        wantsSlowed: Boolean = false,
+        wantsRemix: Boolean = false,
+        wantsInstrumental: Boolean = false
+    ): String? {
+        var bestScore = Int.MIN_VALUE
+        var bestId: String? = null
+
+        for (item in rawItems) {
+            val rawLow = normalizeAscii(item.rawTitle)
+            val ownerLow = normalizeAscii(item.rawOwner)
+
+            if (hardJunkVideoRegex.containsMatchIn(item.rawTitle)) continue
+            if (item.durationSec !in 20L..2400L) continue
+            // Reject full album uploads / compilations when searching for a single song
+            if (rawLow.contains("full album") || rawLow.contains("album completo") ||
+                (targetDurationSec in 30L..600L && item.durationSec > targetDurationSec * 2 + 60L)
+            ) {
+                continue
+            }
+
+            // CRITICAL: match song title strictly against video TITLE ONLY (never channel/owner name)
+            val videoTitleTokens = tokenize(item.rawTitle, dropStopWords = false)
+            val titleHits = sigTitleTokens.count { it in videoTitleTokens }
+            val titleCoverage = if (sigTitleTokens.isEmpty()) 1f else titleHits.toFloat() / sigTitleTokens.size.toFloat()
+            val exactPhraseMatch = normTargetTitle.length >= 3 && rawLow.contains(normTargetTitle)
+
+            // Require strong title match so another track from the same artist/album is NEVER picked
+            if (!exactPhraseMatch && (titleHits == 0 || titleCoverage < 0.6f)) continue
+
+            var score = (titleCoverage * 90f).toInt()
+            if (exactPhraseMatch) score += 55
+
+            val allCandTokens = tokenize("${item.rawTitle} ${item.rawOwner}", dropStopWords = false)
+            if (artistTokens.isNotEmpty()) {
+                val artistHits = artistTokens.count { it in allCandTokens }
+                val artistCoverage = artistHits.toFloat() / artistTokens.size.toFloat()
+                if (artistHits == 0) {
+                    score -= 65
+                } else {
+                    score += (artistCoverage * 45f).toInt()
+                }
+            }
+
+            // Prefer official "- Topic" auto-generated album audio uploads (moderate bonus so it never overrides wrong title)
+            if (ownerLow.contains("- topic") || ownerLow.endsWith("topic")) {
+                score += 38
+            }
+            if (audioQualityIndicatorRegex.containsMatchIn(item.rawTitle)) {
+                score += 24
+            }
+
+            // Penalize music videos with skits/intros and non-studio variants
+            if (videoNoiseIndicatorRegex.containsMatchIn(item.rawTitle)) {
+                score -= 35
+            }
+            if (!wantsLive && (rawLow.contains(" live") || rawLow.contains("en vivo") || rawLow.contains("(live"))) {
+                score -= 65
+            }
+            if (!wantsSlowed && (rawLow.contains("slowed") || rawLow.contains("sped up") || rawLow.contains("nightcore"))) {
+                score -= 80
+            }
+            if (!wantsRemix && rawLow.contains("remix")) {
+                score -= 55
+            }
+            if (!wantsInstrumental && rawLow.contains("instrumental")) {
+                score -= 70
+            }
+            if (rawLow.contains("cover") && !normTargetTitle.contains("cover")) {
+                score -= 65
+            }
+
+            // Exact studio duration matching eliminates intros/outros and wrong tracks
+            if (targetDurationSec > 15L) {
+                val diff = abs(item.durationSec - targetDurationSec)
+                score += when {
+                    diff <= 3L -> 60
+                    diff <= 8L -> 35
+                    diff <= 15L -> 10
+                    diff <= 28L -> -25
+                    else -> -95
+                }
+            }
+
+            if (normAlbum.length >= 3 && rawLow.contains(normAlbum)) {
+                score += 12
+            }
+
+            if (score > bestScore) {
+                bestScore = score
+                bestId = item.videoId
+            }
+        }
+
+        return if (bestId != null && bestScore >= 60) bestId else null
     }
 
     internal fun parseSearchHtml(
@@ -222,7 +281,7 @@ object YouTubeSearchFetcher {
         return ordered.take(limit)
     }
 
-    private data class RawVideoItem(
+    internal data class RawVideoItem(
         val videoId: String,
         val rawTitle: String,
         val rawOwner: String,
@@ -288,12 +347,41 @@ object YouTubeSearchFetcher {
         }
     }
 
-    private fun tokenize(raw: String): Set<String> {
-        return Regex("""[a-z0-9áéíóúñü]+""")
-            .findAll(raw.lowercase(Locale.ROOT))
+    private val stopWords = setOf(
+        "el", "la", "los", "las", "un", "una", "de", "del", "en", "con", "por", "para", "mi", "tu", "su", "te", "me", "se", "al", "lo", "no", "si",
+        "the", "a", "an", "of", "in", "on", "to", "for", "at", "by", "my", "is", "it", "be", "and", "or",
+        "feat", "ft", "featuring", "official", "audio", "video", "topic"
+    )
+
+    private val featuredCreditsRegex = Regex(
+        """[\(\[]?\b(?:feat\.?|ft\.?|featuring)\b[^)\]]*[\)\]]?""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun stripFeaturedCredits(raw: String): String {
+        val stripped = raw.replace(featuredCreditsRegex, " ").replace(Regex("""\s+"""), " ").trim()
+        return stripped.ifEmpty { raw.trim() }
+    }
+
+    internal fun normalizeAscii(raw: String): String {
+        val nfd = Normalizer.normalize(raw.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+        return Regex("""\p{InCombiningDiacriticalMarks}+""")
+            .replace(nfd, "")
+            .replace(Regex("""[^a-z0-9\s]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+    }
+
+    private fun tokenize(raw: String, dropStopWords: Boolean = false): Set<String> {
+        val ascii = normalizeAscii(raw)
+        val tokens = Regex("""[a-z0-9]+""")
+            .findAll(ascii)
             .map { it.value }
             .filter { it.length >= 2 }
             .toSet()
+        if (!dropStopWords) return tokens
+        val filtered = tokens.filterNot { it in stopWords }.toSet()
+        return filtered.ifEmpty { tokens }
     }
 
     private fun extractText(element: JsonElement?): String? {

@@ -19,6 +19,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.abs
 
@@ -337,8 +338,11 @@ object LyricsFetcher {
         durationSec: Long
     ): Pair<String, Boolean>? {
         val arr = runCatching { json.parseToJsonElement(rawJson).jsonArray }.getOrNull() ?: return null
-        val targetTitleNorm = normalizeTokens(targetTitle)
-        val targetArtistNorm = normalizeTokens(targetArtist)
+        val normTargetTitle = stripAccents(targetTitle)
+        val allTitleTokens = normalizeTokens(targetTitle, dropStopWords = false)
+        val targetTitleNorm = normalizeTokens(targetTitle, dropStopWords = true).ifEmpty { allTitleTokens }
+        val targetArtistNorm = normalizeTokens(targetArtist, dropStopWords = true)
+            .ifEmpty { normalizeTokens(targetArtist, dropStopWords = false) }
 
         var bestScore = Int.MIN_VALUE
         var bestResult: Pair<String, Boolean>? = null
@@ -355,21 +359,36 @@ object LyricsFetcher {
             val candArtist = obj["artistName"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val candDuration = obj["duration"]?.jsonPrimitive?.doubleOrNull?.toLong() ?: 0L
 
-            val titleOverlap = tokenOverlap(targetTitleNorm, normalizeTokens(candTitle))
-            if (targetTitleNorm.isNotEmpty() && titleOverlap == 0) continue
+            val candTitleTokens = normalizeTokens(candTitle, dropStopWords = false)
+            val titleOverlap = tokenOverlap(targetTitleNorm, candTitleTokens)
+            val titleCoverage = if (targetTitleNorm.isEmpty()) 1f else titleOverlap.toFloat() / targetTitleNorm.size.toFloat()
+            val exactTitleMatch = normTargetTitle.length >= 3 && stripAccents(candTitle) == normTargetTitle
 
-            var score = if (isSynced) 100 else 20
-            score += titleOverlap * 25
+            // Require real title match so another track's synced lyrics are NEVER attached
+            if (!exactTitleMatch && (titleOverlap == 0 || titleCoverage < 0.6f)) continue
+
+            var score = (titleCoverage * 80f).toInt()
+            if (exactTitleMatch) score += 45
+            if (isSynced) score += 35
+
             if (targetArtistNorm.isNotEmpty()) {
-                score += tokenOverlap(targetArtistNorm, normalizeTokens(candArtist)) * 20
+                val candArtistTokens = normalizeTokens(candArtist, dropStopWords = false)
+                val artistOverlap = tokenOverlap(targetArtistNorm, candArtistTokens)
+                if (artistOverlap == 0) {
+                    score -= 65
+                } else {
+                    val artistCoverage = artistOverlap.toFloat() / targetArtistNorm.size.toFloat()
+                    score += (artistCoverage * 50f).toInt()
+                }
             }
+
             if (durationSec > 10L && candDuration > 10L) {
                 val diff = abs(durationSec - candDuration)
                 score += when {
-                    diff <= 3L -> 35
-                    diff <= 8L -> 15
+                    diff <= 3L -> 40
+                    diff <= 8L -> 20
                     diff <= 15L -> 0
-                    else -> -45
+                    else -> -55
                 }
             }
 
@@ -379,15 +398,29 @@ object LyricsFetcher {
             }
         }
 
-        return if (bestScore >= 35) bestResult else null
+        return if (bestScore >= 65) bestResult else null
     }
 
-    private fun normalizeTokens(raw: String): Set<String> {
-        return Regex("""[a-z0-9áéíóúñü]+""")
-            .findAll(raw.lowercase(Locale.ROOT))
+    private val lyricStopWords = setOf(
+        "el", "la", "los", "las", "un", "una", "de", "del", "en", "con", "por", "para", "mi", "tu", "su", "te", "me", "se", "al", "lo", "no", "si",
+        "the", "a", "an", "of", "in", "on", "to", "for", "at", "by", "my", "is", "it", "be", "and", "or"
+    )
+
+    private fun stripAccents(raw: String): String {
+        val nfd = Normalizer.normalize(raw.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+        return Regex("""\p{InCombiningDiacriticalMarks}+""").replace(nfd, "").trim()
+    }
+
+    private fun normalizeTokens(raw: String, dropStopWords: Boolean = false): Set<String> {
+        val ascii = stripAccents(raw)
+        val tokens = Regex("""[a-z0-9]+""")
+            .findAll(ascii)
             .map { it.value }
             .filter { it.length >= 2 }
             .toSet()
+        if (!dropStopWords) return tokens
+        val filtered = tokens.filterNot { it in lyricStopWords }.toSet()
+        return filtered.ifEmpty { tokens }
     }
 
     private fun tokenOverlap(a: Set<String>, b: Set<String>): Int {
