@@ -1075,6 +1075,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun setKeepScreenOnWhilePlaying(enabled: Boolean) {
+        viewModelScope.launch {
+            userStore.updateAppSettings { it.copy(keepScreenOnWhilePlaying = enabled) }
+            showToast(
+                if (enabled) "Pantalla encendida al reproducir activada"
+                else "Pantalla encendida al reproducir desactivada"
+            )
+        }
+    }
+
     fun setDefaultMp3Quality(quality: Mp3Quality) {
         downloadManager.setQuality(quality)
         viewModelScope.launch {

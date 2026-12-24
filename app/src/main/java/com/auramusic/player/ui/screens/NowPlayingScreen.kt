@@ -116,6 +116,8 @@ fun NowPlayingScreen(
     isFavorite: Boolean,
     eqEnabled: Boolean,
     eqPresetLabel: String,
+    showLyrics: Boolean,
+    onToggleShowLyrics: () -> Unit,
     onCollapse: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
@@ -140,7 +142,6 @@ fun NowPlayingScreen(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
-    var showLyrics by remember(song.id) { mutableStateOf(false) }
     var scrubbingPositionMs by remember(song.id) { mutableLongStateOf(-1L) }
 
     val dragOffsetY = remember { Animatable(0f) }
@@ -602,7 +603,7 @@ fun NowPlayingScreen(
                     icon = Icons.Rounded.Lyrics,
                     label = "Letras",
                     active = showLyrics,
-                    onClick = { showLyrics = !showLyrics }
+                    onClick = onToggleShowLyrics
                 )
                 MinimalUtilityAction(
                     icon = Icons.AutoMirrored.Rounded.QueueMusic,

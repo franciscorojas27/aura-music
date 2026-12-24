@@ -198,8 +198,15 @@ data class AppSettings(
     val autoDownloadLyrics: Boolean = true,
     val preferredLyricsLanguage: String = "ES",
     val volumeNormalizationEnabled: Boolean = false,
+    val keepScreenOnWhilePlaying: Boolean = false,
     val excludedFolderPaths: Set<String> = emptySet()
 )
+
+fun shouldKeepScreenOn(
+    isViewingLyrics: Boolean,
+    keepScreenOnWhilePlaying: Boolean,
+    isPlaying: Boolean
+): Boolean = isViewingLyrics || (keepScreenOnWhilePlaying && isPlaying)
 
 @Serializable
 data class PersistedUserData(

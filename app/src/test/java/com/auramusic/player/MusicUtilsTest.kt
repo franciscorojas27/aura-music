@@ -7,6 +7,7 @@ import com.auramusic.player.data.model.PersistedUserData
 import com.auramusic.player.data.model.Song
 import com.auramusic.player.data.model.formatDurationMs
 import com.auramusic.player.data.model.generateWaveformSilhouette
+import com.auramusic.player.data.model.shouldKeepScreenOn
 import com.auramusic.player.data.repository.MusicRepository
 import com.auramusic.player.download.LyricsFetcher
 import com.auramusic.player.download.YouTubeSearchFetcher
@@ -330,6 +331,7 @@ class MusicUtilsTest {
                 autoDownloadLyrics = true,
                 preferredLyricsLanguage = "EN",
                 volumeNormalizationEnabled = true,
+                keepScreenOnWhilePlaying = true,
                 excludedFolderPaths = setOf("/storage/emulated/0/WhatsApp")
             ),
             downloadHistory = listOf(
@@ -345,5 +347,20 @@ class MusicUtilsTest {
         val encoded = json.encodeToString(original)
         val decoded = json.decodeFromString<PersistedUserData>(encoded)
         assertEquals(original, decoded)
+    }
+
+    @Test
+    fun shouldKeepScreenOn_respectsLyricsAndPlaybackSetting() {
+        // Lyrics open always keeps screen awake
+        assertTrue(shouldKeepScreenOn(isViewingLyrics = true, keepScreenOnWhilePlaying = false, isPlaying = true))
+        assertTrue(shouldKeepScreenOn(isViewingLyrics = true, keepScreenOnWhilePlaying = false, isPlaying = false))
+
+        // Setting enabled keeps screen awake while playing anywhere in the app
+        assertTrue(shouldKeepScreenOn(isViewingLyrics = false, keepScreenOnWhilePlaying = true, isPlaying = true))
+        assertFalse(shouldKeepScreenOn(isViewingLyrics = false, keepScreenOnWhilePlaying = true, isPlaying = false))
+
+        // Setting disabled and not viewing lyrics allows normal screen timeout
+        assertFalse(shouldKeepScreenOn(isViewingLyrics = false, keepScreenOnWhilePlaying = false, isPlaying = true))
+        assertFalse(shouldKeepScreenOn(isViewingLyrics = false, keepScreenOnWhilePlaying = false, isPlaying = false))
     }
 }

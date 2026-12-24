@@ -70,6 +70,7 @@ fun SettingsScreen(
     downloadHistoryCount: Int,
     onClose: () -> Unit,
     onToggleVolumeNormalization: (Boolean) -> Unit,
+    onToggleKeepScreenOnWhilePlaying: (Boolean) -> Unit,
     onOpenEqualizer: () -> Unit,
     onSelectDefaultQuality: (Mp3Quality) -> Unit,
     onToggleAutoLyrics: (Boolean) -> Unit,
@@ -130,6 +131,13 @@ fun SettingsScreen(
                         subtitle = "Iguala automáticamente canciones suaves y fuertes sin recortar picos",
                         checked = settings.volumeNormalizationEnabled,
                         onCheckedChange = onToggleVolumeNormalization
+                    )
+                    HorizontalDivider(color = DividerSubtle)
+                    SettingsToggleRow(
+                        title = "Mantener pantalla encendida",
+                        subtitle = "Evita que la pantalla se apague mientras escuchas música en la app (siempre activa en letras)",
+                        checked = settings.keepScreenOnWhilePlaying,
+                        onCheckedChange = onToggleKeepScreenOnWhilePlaying
                     )
                     HorizontalDivider(color = DividerSubtle)
                     SettingsActionRow(

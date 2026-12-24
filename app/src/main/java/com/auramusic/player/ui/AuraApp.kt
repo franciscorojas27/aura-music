@@ -2,12 +2,15 @@ package com.auramusic.player.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -46,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.auramusic.player.data.model.Song
+import com.auramusic.player.data.model.shouldKeepScreenOn
 import com.auramusic.player.ui.components.MiniPlayerBar
 import com.auramusic.player.ui.components.SongOptionsBottomSheet
 import com.auramusic.player.ui.screens.AlbumsTab
@@ -177,10 +182,39 @@ fun AuraApp(viewModel: PlayerViewModel) {
     var selectedTab by remember { mutableStateOf(MainTab.SONGS) }
     var activeDetail by remember { mutableStateOf<CollectionDetail?>(null) }
     var nowPlayingExpanded by remember { mutableStateOf(false) }
+    var nowPlayingLyricsVisible by remember { mutableStateOf(false) }
     var equalizerScreenOpen by remember { mutableStateOf(false) }
     var settingsScreenOpen by remember { mutableStateOf(false) }
     var fullScreenLyricsOpen by remember { mutableStateOf(false) }
     var youTubeLoginOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(nowPlayingExpanded, playback.currentSong?.id) {
+        if (!nowPlayingExpanded || playback.currentSong == null) {
+            nowPlayingLyricsVisible = false
+        }
+    }
+
+    val isViewingLyrics = playback.currentSong != null && (
+        fullScreenLyricsOpen ||
+            (nowPlayingExpanded && nowPlayingLyricsVisible &&
+                !equalizerScreenOpen && !settingsScreenOpen && !youTubeLoginOpen)
+        )
+    val keepScreenOn = shouldKeepScreenOn(
+        isViewingLyrics = isViewingLyrics,
+        keepScreenOnWhilePlaying = appSettings.keepScreenOnWhilePlaying,
+        isPlaying = playback.isPlaying
+    )
+    val activityWindow = remember(context) { context.findActivity()?.window }
+    DisposableEffect(activityWindow, keepScreenOn) {
+        if (keepScreenOn) {
+            activityWindow?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            activityWindow?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            activityWindow?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
 
     var pendingDeleteSongId by remember { mutableStateOf<Long?>(null) }
     var tagEditorSong by remember { mutableStateOf<Song?>(null) }
@@ -539,6 +573,8 @@ fun AuraApp(viewModel: PlayerViewModel) {
                             isFavorite = current.id in library.favoriteIds,
                             eqEnabled = eqState.enabled,
                             eqPresetLabel = eqState.activePresetDisplayName(),
+                            showLyrics = nowPlayingLyricsVisible,
+                            onToggleShowLyrics = { nowPlayingLyricsVisible = !nowPlayingLyricsVisible },
                             onCollapse = { nowPlayingExpanded = false },
                             onTogglePlayPause = viewModel::togglePlayPause,
                             onSkipNext = viewModel::skipToNext,
@@ -592,6 +628,7 @@ fun AuraApp(viewModel: PlayerViewModel) {
                         downloadHistoryCount = downloadHistoryCount,
                         onClose = { settingsScreenOpen = false },
                         onToggleVolumeNormalization = viewModel::setVolumeNormalization,
+                        onToggleKeepScreenOnWhilePlaying = viewModel::setKeepScreenOnWhilePlaying,
                         onOpenEqualizer = { equalizerScreenOpen = true },
                         onSelectDefaultQuality = viewModel::setDefaultMp3Quality,
                         onToggleAutoLyrics = viewModel::setAutoDownloadLyrics,
@@ -794,4 +831,10 @@ fun AuraApp(viewModel: PlayerViewModel) {
             }
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
