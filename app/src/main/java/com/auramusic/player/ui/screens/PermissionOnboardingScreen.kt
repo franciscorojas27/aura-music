@@ -29,7 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.auramusic.player.ui.theme.ObsidianBase
 import com.auramusic.player.ui.theme.ObsidianElevated
-import com.auramusic.player.ui.theme.SpotifyGreen
+import com.auramusic.player.ui.theme.AuraAccent
 import com.auramusic.player.ui.theme.TextPrimary
 import com.auramusic.player.ui.theme.TextSecondary
 
@@ -60,7 +60,7 @@ fun PermissionOnboardingScreen(
                 Icon(
                     imageVector = Icons.Rounded.GraphicEq,
                     contentDescription = null,
-                    tint = SpotifyGreen,
+                    tint = AuraAccent,
                     modifier = Modifier.size(42.dp)
                 )
             }
@@ -89,7 +89,7 @@ fun PermissionOnboardingScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(50))
-                    .background(SpotifyGreen)
+                    .background(AuraAccent)
                     .clickable(onClick = if (permanentlyDenied) onOpenSettings else onRequestPermission)
                     .padding(vertical = 15.dp),
                 contentAlignment = Alignment.Center
@@ -119,7 +119,7 @@ fun EmptyLibraryScreen(
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (isScanning) {
-                CircularProgressIndicator(color = SpotifyGreen)
+                CircularProgressIndicator(color = AuraAccent)
                 Spacer(Modifier.height(16.dp))
                 Text("Escaneando tu música...", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
             } else {
@@ -146,7 +146,7 @@ fun EmptyLibraryScreen(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(SpotifyGreen)
+                        .background(AuraAccent)
                         .clickable(onClick = onOpenDownloads)
                         .padding(horizontal = 24.dp, vertical = 12.dp)
                 ) {

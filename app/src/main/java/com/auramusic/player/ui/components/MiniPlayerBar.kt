@@ -3,6 +3,7 @@ package com.auramusic.player.ui.components
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.auramusic.player.data.model.Song
+import com.auramusic.player.ui.theme.AuraAccent
+import com.auramusic.player.ui.theme.GlassBorder
 import com.auramusic.player.ui.theme.LocalAuraPalette
 import com.auramusic.player.ui.theme.TextPrimary
 import com.auramusic.player.ui.theme.TextSecondary
@@ -56,15 +59,16 @@ fun MiniPlayerBar(
 ) {
     val palette = LocalAuraPalette.current
     val haptic = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(12.dp)
     var cumulativeDrag by remember { mutableFloatStateOf(0f) }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
             .clip(shape)
             .background(palette.secondaryGlow)
+            .border(1.dp, GlassBorder, shape)
             .clickable(onClick = onExpand)
             .pointerInput(song.id) {
                 detectHorizontalDragGestures(
@@ -152,16 +156,16 @@ fun MiniPlayerBar(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
+                    .padding(horizontal = 10.dp)
                     .height(2.dp)
                     .clip(RoundedCornerShape(1.dp))
-                    .background(Color.White.copy(alpha = 0.18f))
+                    .background(Color.White.copy(alpha = 0.14f))
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(progress.coerceIn(0f, 1f))
                         .height(2.dp)
-                        .background(Color.White)
+                        .background(AuraAccent)
                 )
             }
         }

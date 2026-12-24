@@ -45,7 +45,7 @@ import com.auramusic.player.download.YouTubeCookieStore
 import com.auramusic.player.ui.theme.ObsidianBase
 import com.auramusic.player.ui.theme.ObsidianElevated
 import com.auramusic.player.ui.theme.ObsidianSurface
-import com.auramusic.player.ui.theme.SpotifyGreen
+import com.auramusic.player.ui.theme.AuraAccent
 import com.auramusic.player.ui.theme.TextPrimary
 import com.auramusic.player.ui.theme.TextSecondary
 
@@ -107,7 +107,7 @@ fun YouTubeLoginOverlay(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(SpotifyGreen)
+                    .background(AuraAccent)
                     .clickable {
                         val saved = YouTubeCookieStore.saveFromWebViewCookies(context)
                         if (saved) {

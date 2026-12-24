@@ -50,7 +50,7 @@ import com.auramusic.player.ui.theme.DividerSubtle
 import com.auramusic.player.ui.theme.ObsidianBase
 import com.auramusic.player.ui.theme.ObsidianElevated
 import com.auramusic.player.ui.theme.ObsidianSurface
-import com.auramusic.player.ui.theme.SpotifyGreen
+import com.auramusic.player.ui.theme.AuraAccent
 import com.auramusic.player.ui.theme.TextMuted
 import com.auramusic.player.ui.theme.TextPrimary
 import com.auramusic.player.ui.theme.TextSecondary
@@ -269,7 +269,7 @@ fun ListeningStatsScreen(
                         Text(
                             text = "$weekTotal min esta semana",
                             style = MaterialTheme.typography.labelSmall,
-                            color = SpotifyGreen
+                            color = AuraAccent
                         )
                     }
 
@@ -292,7 +292,7 @@ fun ListeningStatsScreen(
                                     Text(
                                         text = "${pt.minutes}m",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (pt.isToday) SpotifyGreen else TextMuted
+                                        color = if (pt.isToday) AuraAccent else TextMuted
                                     )
                                     Spacer(Modifier.height(4.dp))
                                 }
@@ -310,7 +310,7 @@ fun ListeningStatsScreen(
                                             .clip(RoundedCornerShape(6.dp))
                                             .background(
                                                 when {
-                                                    pt.isToday && pt.minutes > 0 -> SpotifyGreen
+                                                    pt.isToday && pt.minutes > 0 -> AuraAccent
                                                     pt.minutes > 0 -> Color.White.copy(alpha = 0.75f)
                                                     else -> ObsidianElevated
                                                 }
@@ -347,14 +347,14 @@ fun ListeningStatsScreen(
                         Text(
                             text = "Tus canciones más escuchadas",
                             style = MaterialTheme.typography.titleSmall,
-                            color = SpotifyGreen
+                            color = AuraAccent
                         )
                         if (summary.topSongs.isNotEmpty()) {
                             Box(
                                 modifier = Modifier
                                     .size(32.dp)
                                     .clip(CircleShape)
-                                    .background(SpotifyGreen)
+                                    .background(AuraAccent)
                                     .clickable {
                                         onPlaySongs(summary.topSongs.map { it.first }, 0)
                                     },
@@ -391,7 +391,7 @@ fun ListeningStatsScreen(
                                 Text(
                                     text = "${idx + 1}",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (idx < 3) SpotifyGreen else TextMuted,
+                                    color = if (idx < 3) AuraAccent else TextMuted,
                                     modifier = Modifier.width(24.dp)
                                 )
                                 SongArtwork(
@@ -428,7 +428,7 @@ fun ListeningStatsScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth((count.toFloat() / maxCount.toFloat()).coerceIn(0.08f, 1f))
                                                 .height(3.dp)
-                                                .background(if (idx == 0) SpotifyGreen else Color.White.copy(alpha = 0.65f))
+                                                .background(if (idx == 0) AuraAccent else Color.White.copy(alpha = 0.65f))
                                         )
                                     }
                                 }
@@ -458,7 +458,7 @@ fun ListeningStatsScreen(
                         Text(
                             text = "Tus artistas favoritos",
                             style = MaterialTheme.typography.titleSmall,
-                            color = SpotifyGreen
+                            color = AuraAccent
                         )
                         summary.topArtists.forEachIndexed { idx, (name, plays, ms) ->
                             val artistObj = artistByName[name]
@@ -474,7 +474,7 @@ fun ListeningStatsScreen(
                                 Text(
                                     text = "${idx + 1}",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (idx < 3) SpotifyGreen else TextMuted,
+                                    color = if (idx < 3) AuraAccent else TextMuted,
                                     modifier = Modifier.width(24.dp)
                                 )
                                 SongArtwork(
@@ -521,7 +521,7 @@ fun ListeningStatsScreen(
                         Icon(
                             imageVector = Icons.Rounded.HighQuality,
                             contentDescription = null,
-                            tint = SpotifyGreen,
+                            tint = AuraAccent,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(8.dp))
@@ -561,7 +561,7 @@ private fun StatMetricTile(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = SpotifyGreen,
+            tint = AuraAccent,
             modifier = Modifier.size(18.dp)
         )
         Spacer(Modifier.height(8.dp))

@@ -71,7 +71,7 @@ import com.auramusic.player.ui.components.SongArtwork
 import com.auramusic.player.ui.theme.DividerSubtle
 import com.auramusic.player.ui.theme.ObsidianElevated
 import com.auramusic.player.ui.theme.ObsidianSurface
-import com.auramusic.player.ui.theme.SpotifyGreen
+import com.auramusic.player.ui.theme.AuraAccent
 import com.auramusic.player.ui.theme.SurfacePill
 import com.auramusic.player.ui.theme.TextMuted
 import com.auramusic.player.ui.theme.TextPrimary
@@ -129,7 +129,7 @@ fun SignalPathBottomSheet(
                     Text(
                         text = if (eqState.enabled) "Procesamiento DSP de estudio activo" else "Ruta directa (Bit-transparente)",
                         style = MaterialTheme.typography.bodySmall,
-                        color = SpotifyGreen
+                        color = AuraAccent
                     )
                 }
                 TextButton(
@@ -138,7 +138,7 @@ fun SignalPathBottomSheet(
                         onOpenEqualizer()
                     }
                 ) {
-                    Text("Abrir EQ", color = SpotifyGreen)
+                    Text("Abrir EQ", color = AuraAccent)
                 }
             }
 
@@ -225,13 +225,13 @@ private fun SignalStageRow(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(if (isActive) SpotifyGreen.copy(alpha = 0.18f) else ObsidianElevated),
+                    .background(if (isActive) AuraAccent.copy(alpha = 0.18f) else ObsidianElevated),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (isActive) SpotifyGreen else TextMuted,
+                    tint = if (isActive) AuraAccent else TextMuted,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -282,7 +282,7 @@ fun SpeedAndPitchBottomSheet(
                 Icon(
                     imageVector = Icons.Rounded.Speed,
                     contentDescription = null,
-                    tint = SpotifyGreen,
+                    tint = AuraAccent,
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(Modifier.width(10.dp))
@@ -293,7 +293,7 @@ fun SpeedAndPitchBottomSheet(
                 )
                 if (abs(speed - 1f) > 0.01f || abs(pitch - 1f) > 0.01f) {
                     TextButton(onClick = { onApply(1.0f, 1.0f) }) {
-                        Text("Restaurar", color = SpotifyGreen)
+                        Text("Restaurar", color = AuraAccent)
                     }
                 }
             }
@@ -324,7 +324,7 @@ fun SpeedAndPitchBottomSheet(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) SpotifyGreen else ObsidianElevated)
+                            .background(if (active) AuraAccent else ObsidianElevated)
                             .clickable { onApply(sp, pt) }
                             .padding(vertical = 7.dp),
                         contentAlignment = Alignment.Center
@@ -352,7 +352,7 @@ fun SpeedAndPitchBottomSheet(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) SpotifyGreen else SurfacePill)
+                            .background(if (selected) AuraAccent else SurfacePill)
                             .clickable { onApply(presetSpeed, pitch) }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
@@ -376,7 +376,7 @@ fun SpeedAndPitchBottomSheet(
                 Text(
                     text = String.format(Locale.US, "%.2fx", speed),
                     style = MaterialTheme.typography.labelLarge,
-                    color = SpotifyGreen
+                    color = AuraAccent
                 )
             }
             Slider(
@@ -388,7 +388,7 @@ fun SpeedAndPitchBottomSheet(
                 valueRange = 0.5f..2.0f,
                 colors = SliderDefaults.colors(
                     thumbColor = Color.White,
-                    activeTrackColor = SpotifyGreen,
+                    activeTrackColor = AuraAccent,
                     inactiveTrackColor = SurfacePill
                 )
             )
@@ -525,11 +525,11 @@ fun QueueBottomSheet(
                         Icon(
                             imageVector = Icons.Rounded.DeleteSweep,
                             contentDescription = null,
-                            tint = SpotifyGreen,
+                            tint = AuraAccent,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text("Limpiar", color = SpotifyGreen)
+                        Text("Limpiar", color = AuraAccent)
                     }
                 }
             }
@@ -565,13 +565,13 @@ fun QueueBottomSheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (isCurrent) {
-                                    MiniEqualizerBars(isPlaying = isPlaying, accentColor = SpotifyGreen)
+                                    MiniEqualizerBars(isPlaying = isPlaying, accentColor = AuraAccent)
                                     Spacer(Modifier.width(6.dp))
                                 }
                                 Text(
                                     text = song.title,
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = if (isCurrent) SpotifyGreen else TextPrimary,
+                                    color = if (isCurrent) AuraAccent else TextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -670,7 +670,7 @@ fun SleepTimerBottomSheet(
                 Icon(
                     imageVector = Icons.Rounded.NightlightRound,
                     contentDescription = null,
-                    tint = SpotifyGreen,
+                    tint = AuraAccent,
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(Modifier.width(10.dp))
@@ -703,7 +703,7 @@ fun SleepTimerBottomSheet(
                             "Restante: ${formatDurationMs(timerState.remainingMs)}"
                         },
                         style = MaterialTheme.typography.titleSmall,
-                        color = SpotifyGreen,
+                        color = AuraAccent,
                         modifier = Modifier.weight(1f)
                     )
                     if (!timerState.endOfTrack) {
@@ -711,7 +711,7 @@ fun SleepTimerBottomSheet(
                             val extraMins = ((timerState.remainingMs / 60_000L).toInt() + 10).coerceAtMost(240)
                             onSelectMinutes(extraMins)
                         }) {
-                            Text("+10m", color = SpotifyGreen)
+                            Text("+10m", color = AuraAccent)
                         }
                     }
                     TextButton(onClick = {
@@ -752,7 +752,7 @@ fun SleepTimerBottomSheet(
                     .padding(horizontal = 10.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Al terminar esta canción", style = MaterialTheme.typography.bodyLarge, color = SpotifyGreen)
+                Text("Al terminar esta canción", style = MaterialTheme.typography.bodyLarge, color = AuraAccent)
             }
 
             HorizontalDivider(color = DividerSubtle)
@@ -771,7 +771,7 @@ fun SleepTimerBottomSheet(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(SpotifyGreen)
+                        .background(AuraAccent)
                         .clickable {
                             onSelectMinutes(customMinutes.roundToInt())
                             onDismiss()
@@ -787,7 +787,7 @@ fun SleepTimerBottomSheet(
                 valueRange = 5f..180f,
                 colors = SliderDefaults.colors(
                     thumbColor = Color.White,
-                    activeTrackColor = SpotifyGreen,
+                    activeTrackColor = AuraAccent,
                     inactiveTrackColor = SurfacePill
                 )
             )
@@ -820,11 +820,11 @@ fun CreatePlaylistDialog(
                 placeholder = { Text("Nombre de la lista") },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = SpotifyGreen,
+                    focusedBorderColor = AuraAccent,
                     unfocusedBorderColor = DividerSubtle,
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary,
-                    cursorColor = SpotifyGreen
+                    cursorColor = AuraAccent
                 )
             )
         },
@@ -837,7 +837,7 @@ fun CreatePlaylistDialog(
                     }
                 }
             ) {
-                Text(confirmLabel, color = SpotifyGreen)
+                Text(confirmLabel, color = AuraAccent)
             }
         },
         dismissButton = {
@@ -893,7 +893,7 @@ fun PlaylistPickerDialog(
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, tint = SpotifyGreen)
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = AuraAccent)
                     Spacer(Modifier.width(10.dp))
                     Text("Crear nueva lista", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                 }

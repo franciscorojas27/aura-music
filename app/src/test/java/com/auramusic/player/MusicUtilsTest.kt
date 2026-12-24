@@ -24,6 +24,8 @@ import com.auramusic.player.ui.screens.PITCH_432_HZ_RATIO
 import com.auramusic.player.ui.screens.formatLrcTimestampTag
 import com.auramusic.player.ui.screens.pitchRatioToNearestSemitones
 import com.auramusic.player.ui.screens.semitonesToPitchRatio
+import com.auramusic.player.ui.theme.AuraIvory
+import com.auramusic.player.ui.theme.craftChameleonAccentFromRgb
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -589,5 +591,18 @@ class MusicUtilsTest {
         assertEquals("Moscow Mule", preview.tracks[0].title)
         assertEquals(1, preview.tracks[0].trackNumber)
         assertEquals("Después de la Playa", preview.tracks[1].title)
+    }
+
+    @Test
+    fun chameleonPalette_preservesMonochromeCoversAndSculptsChromaticPastels() {
+        // Grayscale / black & white covers stay pure monochrome AuraIvory
+        assertEquals(AuraIvory, craftChameleonAccentFromRgb(0xFF1A1A1A.toInt()))
+        assertEquals(AuraIvory, craftChameleonAccentFromRgb(0xFFE0E0E0.toInt()))
+
+        // Chromatic cover (deep crimson red) becomes a soft, legible silk-pastel coral/rose
+        val pastelRed = craftChameleonAccentFromRgb(0xFFB81428.toInt())
+        assertTrue(pastelRed != AuraIvory)
+        assertTrue(pastelRed.red > pastelRed.blue)
+        assertTrue(pastelRed.red > 0.72f)
     }
 }

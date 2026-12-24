@@ -39,7 +39,7 @@ import com.auramusic.player.data.model.Song
 import com.auramusic.player.data.model.TrackLyrics
 import com.auramusic.player.ui.theme.ObsidianElevated
 import com.auramusic.player.ui.theme.ObsidianSurface
-import com.auramusic.player.ui.theme.SpotifyGreen
+import com.auramusic.player.ui.theme.AuraAccent
 import com.auramusic.player.ui.theme.TextPrimary
 import com.auramusic.player.ui.theme.TextSecondary
 import java.util.Locale
@@ -118,7 +118,7 @@ fun LyricsEditorDialog(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
-                                    .background(if (active) SpotifyGreen else ObsidianElevated)
+                                    .background(if (active) AuraAccent else ObsidianElevated)
                                     .clickable { selectedLang = code }
                                     .padding(horizontal = 12.dp, vertical = 6.dp)
                             ) {
@@ -150,7 +150,7 @@ fun LyricsEditorDialog(
                             Icon(
                                 imageVector = Icons.Rounded.Schedule,
                                 contentDescription = "Insertar tiempo actual",
-                                tint = SpotifyGreen,
+                                tint = AuraAccent,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(Modifier.width(4.dp))
@@ -194,11 +194,11 @@ fun LyricsEditorDialog(
                     minLines = 8,
                     maxLines = 12,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = SpotifyGreen,
+                        focusedBorderColor = AuraAccent,
                         unfocusedBorderColor = Color(0xFF333333),
                         focusedTextColor = TextPrimary,
                         unfocusedTextColor = TextPrimary,
-                        cursorColor = SpotifyGreen
+                        cursorColor = AuraAccent
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -210,7 +210,7 @@ fun LyricsEditorDialog(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(SpotifyGreen)
+                    .background(AuraAccent)
                     .clickable {
                         onSave(textValue, selectedLang)
                         onDismiss()

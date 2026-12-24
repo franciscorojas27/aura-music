@@ -80,7 +80,7 @@ import com.auramusic.player.ui.theme.ObsidianBase
 import com.auramusic.player.ui.theme.ObsidianCard
 import com.auramusic.player.ui.theme.ObsidianElevated
 import com.auramusic.player.ui.theme.ObsidianSurface
-import com.auramusic.player.ui.theme.SpotifyGreen
+import com.auramusic.player.ui.theme.AuraAccent
 import com.auramusic.player.ui.theme.SurfacePill
 import com.auramusic.player.ui.theme.TextMuted
 import com.auramusic.player.ui.theme.TextPrimary
@@ -170,7 +170,7 @@ fun DownloadsTab(
                     Icon(
                         imageVector = Icons.Rounded.AccountCircle,
                         contentDescription = if (state.hasYouTubeSession) "Cuenta conectada" else "Conectar cuenta",
-                        tint = if (state.hasYouTubeSession) SpotifyGreen else TextSecondary,
+                        tint = if (state.hasYouTubeSession) AuraAccent else TextSecondary,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -192,13 +192,13 @@ fun DownloadsTab(
                         CircularProgressIndicator(
                             modifier = Modifier.size(14.dp),
                             strokeWidth = 2.dp,
-                            color = SpotifyGreen
+                            color = AuraAccent
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = "Actualizar descargas",
-                            tint = SpotifyGreen,
+                            tint = AuraAccent,
                             modifier = Modifier.size(15.dp)
                         )
                     }
@@ -260,7 +260,7 @@ fun DownloadsTab(
                             onValueChange = onUrlChange,
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary),
-                            cursorBrush = SolidColor(SpotifyGreen),
+                            cursorBrush = SolidColor(AuraAccent),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(
                                 onSearch = {
@@ -375,7 +375,7 @@ fun DownloadsTab(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selected) SpotifyGreen else ObsidianElevated)
+                                    .background(if (selected) AuraAccent else ObsidianElevated)
                                     .clickable { onSelectQuality(quality) }
                                     .padding(vertical = 8.dp),
                                 contentAlignment = Alignment.Center
@@ -399,7 +399,7 @@ fun DownloadsTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(50))
-                        .background(if (canAnalyze) SpotifyGreen else ObsidianElevated)
+                        .background(if (canAnalyze) AuraAccent else ObsidianElevated)
                         .clickable(enabled = canAnalyze) {
                             focusManager.clearFocus()
                             onAnalyze(urlInput, null)
@@ -412,7 +412,7 @@ fun DownloadsTab(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
-                                color = SpotifyGreen
+                                color = AuraAccent
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
@@ -534,7 +534,7 @@ fun DownloadsTab(
                         Text(
                             text = "Álbumes oficiales (toca para descargar completo)",
                             style = MaterialTheme.typography.labelLarge,
-                            color = SpotifyGreen
+                            color = AuraAccent
                         )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(artistProfile.albums, key = { "art_alb_${it.collectionId}" }) { alb ->
@@ -583,13 +583,13 @@ fun DownloadsTab(
                             Text(
                                 text = "Canciones populares",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = SpotifyGreen
+                                color = AuraAccent
                             )
                             if (notDownloadedTop.isNotEmpty()) {
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(50))
-                                        .background(SpotifyGreen)
+                                        .background(AuraAccent)
                                         .clickable {
                                             onDownloadBatchTracks(
                                                 notDownloadedTop.take(15),
@@ -690,7 +690,7 @@ fun DownloadsTab(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(SpotifyGreen)
+                            .background(AuraAccent)
                             .clickable { onOpenCatalogAlbum(album) }
                             .padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
@@ -872,7 +872,7 @@ fun DownloadsTab(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
                                     contentDescription = null,
-                                    tint = SpotifyGreen,
+                                    tint = AuraAccent,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
@@ -939,7 +939,7 @@ fun DownloadsTab(
                                             Icons.AutoMirrored.Rounded.PlaylistPlay
                                         },
                                         contentDescription = null,
-                                        tint = SpotifyGreen,
+                                        tint = AuraAccent,
                                         modifier = Modifier.size(24.dp)
                                     )
                                 }
@@ -979,7 +979,7 @@ fun DownloadsTab(
                             Text(
                                 text = "Cargar solo la canción individual",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = SpotifyGreen,
+                                color = AuraAccent,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable { onAnalyze(preview.sourceUrl, false) }
@@ -1015,7 +1015,7 @@ fun DownloadsTab(
                                 onCheckedChange = onToggleCreatePlaylist,
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = Color(0xFF0A0A0A),
-                                    checkedTrackColor = SpotifyGreen,
+                                    checkedTrackColor = AuraAccent,
                                     uncheckedThumbColor = TextSecondary,
                                     uncheckedTrackColor = SurfacePill
                                 )
@@ -1039,7 +1039,7 @@ fun DownloadsTab(
                                 Icon(
                                     imageVector = if (alreadySavedForSync) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
                                     contentDescription = null,
-                                    tint = SpotifyGreen,
+                                    tint = AuraAccent,
                                     modifier = Modifier.size(19.dp)
                                 )
                                 Spacer(Modifier.width(10.dp))
@@ -1051,7 +1051,7 @@ fun DownloadsTab(
                                             "Guardar playlist para sincronizar nuevas"
                                         },
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = if (alreadySavedForSync) SpotifyGreen else TextPrimary
+                                        color = if (alreadySavedForSync) AuraAccent else TextPrimary
                                     )
                                     Text(
                                         text = "Permite bajar con 1 toque solo las canciones que agregues después",
@@ -1070,7 +1070,7 @@ fun DownloadsTab(
                             Text(
                                 text = if (allSelected) "Deseleccionar todas" else "Seleccionar todas",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = SpotifyGreen,
+                                color = AuraAccent,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable { onSelectAllCandidates(!allSelected) }
@@ -1134,7 +1134,7 @@ fun DownloadsTab(
                         Icon(
                             imageVector = Icons.Rounded.Sync,
                             contentDescription = null,
-                            tint = SpotifyGreen,
+                            tint = AuraAccent,
                             modifier = Modifier.size(19.dp)
                         )
                         Spacer(Modifier.width(8.dp))
@@ -1188,7 +1188,7 @@ fun DownloadsTab(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
-                                    .background(if (!anySyncing) SpotifyGreen else SurfacePill)
+                                    .background(if (!anySyncing) AuraAccent else SurfacePill)
                                     .clickable(enabled = !anySyncing) { onSyncSavedPlaylist(savedPl) }
                                     .padding(horizontal = 12.dp, vertical = 7.dp),
                                 contentAlignment = Alignment.Center
@@ -1198,7 +1198,7 @@ fun DownloadsTab(
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(13.dp),
                                             strokeWidth = 2.dp,
-                                            color = SpotifyGreen
+                                            color = AuraAccent
                                         )
                                         Spacer(Modifier.width(6.dp))
                                         Text(
@@ -1253,7 +1253,7 @@ fun DownloadsTab(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
-                                    .background(SpotifyGreen)
+                                    .background(AuraAccent)
                                     .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) {
                                 Text(
@@ -1323,7 +1323,7 @@ fun DownloadsTab(
                         Icon(
                             imageVector = Icons.Rounded.Share,
                             contentDescription = null,
-                            tint = SpotifyGreen,
+                            tint = AuraAccent,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(8.dp))
@@ -1409,13 +1409,13 @@ private fun SearchResultRow(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(SpotifyGreen.copy(alpha = 0.16f))
+                            .background(AuraAccent.copy(alpha = 0.16f))
                             .padding(horizontal = 5.dp, vertical = 1.dp)
                     ) {
                         Text(
                             text = "Ya descargada",
                             style = MaterialTheme.typography.labelSmall,
-                            color = SpotifyGreen
+                            color = AuraAccent
                         )
                     }
                 }
@@ -1426,14 +1426,14 @@ private fun SearchResultRow(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(if (candidate.alreadyDownloaded) ObsidianElevated else SpotifyGreen)
+                .background(if (candidate.alreadyDownloaded) ObsidianElevated else AuraAccent)
                 .clickable(onClick = onDownload),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = if (candidate.alreadyDownloaded) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
                 contentDescription = "Descargar MP3",
-                tint = if (candidate.alreadyDownloaded) SpotifyGreen else Color(0xFF0A0A0A),
+                tint = if (candidate.alreadyDownloaded) AuraAccent else Color(0xFF0A0A0A),
                 modifier = Modifier.size(19.dp)
             )
         }
@@ -1458,7 +1458,7 @@ private fun PlaylistCandidateRow(
             checked = candidate.selected,
             onCheckedChange = { onToggle() },
             colors = CheckboxDefaults.colors(
-                checkedColor = SpotifyGreen,
+                checkedColor = AuraAccent,
                 checkmarkColor = Color(0xFF0A0A0A),
                 uncheckedColor = TextMuted
             )
@@ -1503,13 +1503,13 @@ private fun PlaylistCandidateRow(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(SpotifyGreen.copy(alpha = 0.16f))
+                            .background(AuraAccent.copy(alpha = 0.16f))
                             .padding(horizontal = 5.dp, vertical = 1.dp)
                     ) {
                         Text(
                             text = "Ya descargada",
                             style = MaterialTheme.typography.labelSmall,
-                            color = SpotifyGreen
+                            color = AuraAccent
                         )
                     }
                 }
@@ -1579,13 +1579,13 @@ private fun DownloadTaskCard(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(SpotifyGreen.copy(alpha = 0.16f))
+                                .background(AuraAccent.copy(alpha = 0.16f))
                                 .padding(horizontal = 5.dp, vertical = 1.dp)
                         ) {
                             Text(
                                 text = badge,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = SpotifyGreen
+                                color = AuraAccent
                             )
                         }
                     }
@@ -1596,7 +1596,7 @@ private fun DownloadTaskCard(
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
-                            tint = SpotifyGreen,
+                            tint = AuraAccent,
                             modifier = Modifier.size(13.dp)
                         )
                         Spacer(Modifier.width(4.dp))
@@ -1605,7 +1605,7 @@ private fun DownloadTaskCard(
                         text = task.statusText,
                         style = MaterialTheme.typography.labelSmall,
                         color = when (task.status) {
-                            DownloadStatus.COMPLETED -> SpotifyGreen
+                            DownloadStatus.COMPLETED -> AuraAccent
                             DownloadStatus.FAILED -> ErrorTint
                             else -> TextSecondary
                         },
@@ -1632,7 +1632,7 @@ private fun DownloadTaskCard(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(SpotifyGreen)
+                            .background(AuraAccent)
                             .clickable(onClick = onPlay),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1664,7 +1664,7 @@ private fun DownloadTaskCard(
                         .fillMaxWidth()
                         .height(4.dp)
                         .clip(RoundedCornerShape(50)),
-                    color = SpotifyGreen,
+                    color = AuraAccent,
                     trackColor = ObsidianElevated,
                     strokeCap = StrokeCap.Round
                 )
@@ -1675,7 +1675,7 @@ private fun DownloadTaskCard(
                         .fillMaxWidth()
                         .height(4.dp)
                         .clip(RoundedCornerShape(50)),
-                    color = SpotifyGreen,
+                    color = AuraAccent,
                     trackColor = ObsidianElevated,
                     strokeCap = StrokeCap.Round
                 )

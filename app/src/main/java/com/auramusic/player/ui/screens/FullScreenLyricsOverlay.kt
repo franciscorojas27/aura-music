@@ -53,7 +53,7 @@ import com.auramusic.player.data.model.formatDurationMs
 import com.auramusic.player.ui.components.SoftTrackScrubber
 import com.auramusic.player.ui.theme.LocalAuraPalette
 import com.auramusic.player.ui.theme.ObsidianBase
-import com.auramusic.player.ui.theme.SpotifyGreen
+import com.auramusic.player.ui.theme.AuraAccent
 import com.auramusic.player.ui.theme.TextMuted
 import com.auramusic.player.ui.theme.TextPrimary
 import com.auramusic.player.ui.theme.TextSecondary
@@ -181,7 +181,7 @@ fun FullScreenLyricsOverlay(
                             Text(
                                 text = "Sync $offsetLabel",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (playback.lyricsOffsetMs != 0L) SpotifyGreen else TextPrimary,
+                                color = if (playback.lyricsOffsetMs != 0L) AuraAccent else TextPrimary,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
                                     .clickable(onClick = onResetOffset)
@@ -209,7 +209,7 @@ fun FullScreenLyricsOverlay(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(50))
-                                        .background(if (selected) SpotifyGreen else Color.White.copy(alpha = 0.12f))
+                                        .background(if (selected) AuraAccent else Color.White.copy(alpha = 0.12f))
                                         .clickable { onSelectLanguage(lang) }
                                         .padding(horizontal = 12.dp, vertical = 5.dp)
                                 ) {
@@ -268,7 +268,7 @@ fun FullScreenLyricsOverlay(
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(15.dp),
                                         strokeWidth = 2.dp,
-                                        color = SpotifyGreen
+                                        color = AuraAccent
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text("Buscando .lrc...", style = MaterialTheme.typography.labelLarge, color = TextPrimary)

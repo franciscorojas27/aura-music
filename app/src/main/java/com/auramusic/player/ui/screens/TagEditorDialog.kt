@@ -38,7 +38,7 @@ import com.auramusic.player.data.model.Song
 import com.auramusic.player.ui.components.SongArtwork
 import com.auramusic.player.ui.theme.ObsidianElevated
 import com.auramusic.player.ui.theme.ObsidianSurface
-import com.auramusic.player.ui.theme.SpotifyGreen
+import com.auramusic.player.ui.theme.AuraAccent
 import com.auramusic.player.ui.theme.TextMuted
 import com.auramusic.player.ui.theme.TextPrimary
 import com.auramusic.player.ui.theme.TextSecondary
@@ -57,13 +57,13 @@ fun TagEditorDialog(
     var yearText by remember(song.id) { mutableStateOf(if (song.year > 0) song.year.toString() else "") }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = SpotifyGreen,
+        focusedBorderColor = AuraAccent,
         unfocusedBorderColor = Color(0xFF333333),
         focusedTextColor = TextPrimary,
         unfocusedTextColor = TextPrimary,
-        focusedLabelColor = SpotifyGreen,
+        focusedLabelColor = AuraAccent,
         unfocusedLabelColor = TextSecondary,
-        cursorColor = SpotifyGreen
+        cursorColor = AuraAccent
     )
 
     AlertDialog(
@@ -77,7 +77,7 @@ fun TagEditorDialog(
                     Text(
                         text = "Actualiza la app y las etiquetas ID3 reales del archivo MP3",
                         style = MaterialTheme.typography.bodySmall,
-                        color = SpotifyGreen
+                        color = AuraAccent
                     )
                 }
             }
@@ -107,7 +107,7 @@ fun TagEditorDialog(
                             Icon(
                                 imageVector = Icons.Rounded.Image,
                                 contentDescription = null,
-                                tint = SpotifyGreen,
+                                tint = AuraAccent,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(6.dp))
@@ -173,7 +173,7 @@ fun TagEditorDialog(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(SpotifyGreen)
+                    .background(AuraAccent)
                     .clickable {
                         onSave(
                             title.trim().ifEmpty { song.title },

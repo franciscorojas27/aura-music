@@ -92,7 +92,7 @@ import com.auramusic.player.ui.theme.DividerSubtle
 import com.auramusic.player.ui.theme.ObsidianBase
 import com.auramusic.player.ui.theme.ObsidianElevated
 import com.auramusic.player.ui.theme.ObsidianSurface
-import com.auramusic.player.ui.theme.SpotifyGreen
+import com.auramusic.player.ui.theme.AuraAccent
 import com.auramusic.player.ui.theme.SurfacePill
 import com.auramusic.player.ui.theme.TextMuted
 import com.auramusic.player.ui.theme.TextPrimary
@@ -198,14 +198,14 @@ fun StudioEqualizerScreen(
                         Icon(
                             imageVector = outputIcon,
                             contentDescription = null,
-                            tint = if (eqState.enabled) SpotifyGreen else TextMuted,
+                            tint = if (eqState.enabled) AuraAccent else TextMuted,
                             modifier = Modifier.size(13.dp)
                         )
                         Spacer(Modifier.width(5.dp))
                         Text(
                             text = "${outputDevice.name} • ${eqState.activePresetDisplayName()}",
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (eqState.enabled) SpotifyGreen else TextMuted,
+                            color = if (eqState.enabled) AuraAccent else TextMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -232,8 +232,8 @@ fun StudioEqualizerScreen(
                         onToggleEnabled(it)
                     },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = SpotifyGreen,
+                        checkedThumbColor = ObsidianBase,
+                        checkedTrackColor = AuraAccent,
                         uncheckedThumbColor = TextSecondary,
                         uncheckedTrackColor = SurfacePill
                     ),
@@ -264,7 +264,7 @@ fun StudioEqualizerScreen(
                     Icon(
                         imageVector = outputIcon,
                         contentDescription = null,
-                        tint = if (hasLinkedDeviceProfile) SpotifyGreen else TextSecondary,
+                        tint = if (hasLinkedDeviceProfile) AuraAccent else TextSecondary,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(Modifier.width(10.dp))
@@ -297,7 +297,7 @@ fun StudioEqualizerScreen(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
-                                .background(SpotifyGreen)
+                                .background(AuraAccent)
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSaveDeviceProfile()
@@ -406,7 +406,7 @@ fun StudioEqualizerScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (rtaRunning) SpotifyGreen else ObsidianElevated)
+                                    .background(if (rtaRunning) AuraAccent else ObsidianElevated)
                                     .clickable {
                                         if (rtaRunning) {
                                             onStopRta()
@@ -464,7 +464,7 @@ fun StudioEqualizerScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Add,
                                 contentDescription = null,
-                                tint = SpotifyGreen,
+                                tint = AuraAccent,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(4.dp))
@@ -481,7 +481,7 @@ fun StudioEqualizerScreen(
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
-                                .background(if (selected) SpotifyGreen else ObsidianElevated)
+                                .background(if (selected) AuraAccent else ObsidianElevated)
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSelectCustomPreset(custom)
@@ -511,7 +511,7 @@ fun StudioEqualizerScreen(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
-                                .background(if (selected) SpotifyGreen else SurfacePill)
+                                .background(if (selected) AuraAccent else SurfacePill)
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSelectStudioPreset(preset)
@@ -593,7 +593,7 @@ fun StudioEqualizerScreen(
                                 valueDb = band.gainDb,
                                 minDb = -12f,
                                 maxDb = 12f,
-                                accentColor = SpotifyGreen,
+                                accentColor = AuraAccent,
                                 enabled = eqState.enabled,
                                 onValueChange = { onBandChanged(band.index, it) },
                                 onDoubleTapReset = { onBandChanged(band.index, 0f) }
@@ -623,7 +623,7 @@ fun StudioEqualizerScreen(
                             Text(
                                 text = eqState.compressorMode.label,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (eqState.compressorMode != CompressorMode.OFF) SpotifyGreen else TextMuted
+                                color = if (eqState.compressorMode != CompressorMode.OFF) AuraAccent else TextMuted
                             )
                         }
                         Spacer(Modifier.height(8.dp))
@@ -637,7 +637,7 @@ fun StudioEqualizerScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(if (selected) SpotifyGreen else SurfacePill)
+                                        .background(if (selected) AuraAccent else SurfacePill)
                                         .clickable {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             onCompressorChanged(mode)
@@ -666,7 +666,7 @@ fun StudioEqualizerScreen(
                             Text(
                                 text = if (eqState.crossfadeSeconds == 0) "Desactivado" else "${eqState.crossfadeSeconds} s",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (eqState.crossfadeSeconds > 0) SpotifyGreen else TextMuted
+                                color = if (eqState.crossfadeSeconds > 0) AuraAccent else TextMuted
                             )
                         }
                         Spacer(Modifier.height(8.dp))
@@ -722,7 +722,7 @@ fun StudioEqualizerScreen(
                         valueText = formatDb(eqState.bassShelfDb),
                         value = eqState.bassShelfDb,
                         range = -6f..9f,
-                        accent = SpotifyGreen,
+                        accent = AuraAccent,
                         onValueChange = onBassShelfChanged
                     )
 
@@ -731,7 +731,7 @@ fun StudioEqualizerScreen(
                         valueText = formatDb(eqState.trebleShelfDb),
                         value = eqState.trebleShelfDb,
                         range = -6f..9f,
-                        accent = SpotifyGreen,
+                        accent = AuraAccent,
                         onValueChange = onTrebleShelfChanged
                     )
 
@@ -763,7 +763,7 @@ fun StudioEqualizerScreen(
                             Text(
                                 text = balText,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (abs(eqState.balanceLr) < 0.04f) TextSecondary else SpotifyGreen
+                                color = if (abs(eqState.balanceLr) < 0.04f) TextSecondary else AuraAccent
                             )
                             if (abs(eqState.balanceLr) >= 0.04f) {
                                 Spacer(Modifier.width(8.dp))
@@ -847,7 +847,7 @@ private fun FrequencyCurveGraph(
     onTouchBand: (Int, Float) -> Unit
 ) {
     val latestOnTouch by rememberUpdatedState(onTouchBand)
-    val curveColor = if (enabled) SpotifyGreen else TextMuted
+    val curveColor = if (enabled) AuraAccent else TextMuted
 
     Canvas(
         modifier = Modifier
@@ -1176,8 +1176,8 @@ private fun ProcessingToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = SpotifyGreen,
+                checkedThumbColor = ObsidianBase,
+                checkedTrackColor = AuraAccent,
                 uncheckedThumbColor = TextSecondary,
                 uncheckedTrackColor = SurfacePill
             )
@@ -1205,11 +1205,11 @@ private fun SaveEqPresetDialog(
                 placeholder = { Text("Ej: Galaxy Buds, Auto, Casa...") },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = SpotifyGreen,
+                    focusedBorderColor = AuraAccent,
                     unfocusedBorderColor = DividerSubtle,
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary,
-                    cursorColor = SpotifyGreen
+                    cursorColor = AuraAccent
                 )
             )
         },
@@ -1219,7 +1219,7 @@ private fun SaveEqPresetDialog(
                     if (name.trim().isNotEmpty()) onSave(name.trim())
                 }
             ) {
-                Text("Guardar", color = SpotifyGreen)
+                Text("Guardar", color = AuraAccent)
             }
         },
         dismissButton = {

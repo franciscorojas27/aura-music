@@ -67,7 +67,7 @@ import com.auramusic.player.ui.theme.DividerSubtle
 import com.auramusic.player.ui.theme.ObsidianBase
 import com.auramusic.player.ui.theme.ObsidianElevated
 import com.auramusic.player.ui.theme.ObsidianSurface
-import com.auramusic.player.ui.theme.SpotifyGreen
+import com.auramusic.player.ui.theme.AuraAccent
 import com.auramusic.player.ui.theme.TextMuted
 import com.auramusic.player.ui.theme.TextPrimary
 import com.auramusic.player.ui.theme.TextSecondary
@@ -102,7 +102,7 @@ fun SongItemRow(
             Row(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(if (armed) SpotifyGreen.copy(alpha = 0.22f) else ObsidianElevated)
+                    .background(if (armed) AuraAccent.copy(alpha = 0.22f) else ObsidianElevated)
                     .padding(horizontal = 20.dp),
                 horizontalArrangement = if (swipingRight) Arrangement.Start else Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
@@ -114,7 +114,7 @@ fun SongItemRow(
                         if (isFavorite) Icons.Rounded.FavoriteBorder else Icons.Rounded.Favorite
                     },
                     contentDescription = null,
-                    tint = if (armed) SpotifyGreen else TextSecondary,
+                    tint = if (armed) AuraAccent else TextSecondary,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(Modifier.width(8.dp))
@@ -125,7 +125,7 @@ fun SongItemRow(
                         if (isFavorite) "Quitar favorita" else "Favorita"
                     },
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (armed) SpotifyGreen else TextSecondary
+                    color = if (armed) AuraAccent else TextSecondary
                 )
             }
         }
@@ -192,7 +192,7 @@ fun SongItemRow(
                     contentAlignment = Alignment.Center
                 ) {
                     if (isCurrent) {
-                        MiniEqualizerBars(isPlaying = isPlaying, accentColor = SpotifyGreen)
+                        MiniEqualizerBars(isPlaying = isPlaying, accentColor = AuraAccent)
                     } else {
                         Text(
                             text = trackNumberLabel,
@@ -215,13 +215,13 @@ fun SongItemRow(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (isCurrent && trackNumberLabel == null) {
-                        MiniEqualizerBars(isPlaying = isPlaying, accentColor = SpotifyGreen)
+                        MiniEqualizerBars(isPlaying = isPlaying, accentColor = AuraAccent)
                         Spacer(Modifier.width(7.dp))
                     }
                     Text(
                         text = song.title,
                         style = MaterialTheme.typography.titleMedium,
-                        color = if (isCurrent) SpotifyGreen else TextPrimary,
+                        color = if (isCurrent) AuraAccent else TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -234,7 +234,7 @@ fun SongItemRow(
                         Icon(
                             imageVector = Icons.Rounded.Favorite,
                             contentDescription = null,
-                            tint = SpotifyGreen,
+                            tint = AuraAccent,
                             modifier = Modifier.size(12.dp)
                         )
                         Spacer(Modifier.width(5.dp))
@@ -353,7 +353,7 @@ fun SongOptionsBottomSheet(
             SheetActionItem(
                 icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 title = if (isFavorite) "Quitar de favoritas" else "Añadir a favoritas",
-                iconTint = if (isFavorite) SpotifyGreen else TextSecondary,
+                iconTint = if (isFavorite) AuraAccent else TextSecondary,
                 onClick = {
                     onToggleFavorite()
                     onDismiss()

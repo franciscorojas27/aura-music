@@ -52,7 +52,7 @@ import com.auramusic.player.data.model.formatDurationMs
 import com.auramusic.player.ui.theme.DividerSubtle
 import com.auramusic.player.ui.theme.ObsidianElevated
 import com.auramusic.player.ui.theme.ObsidianSurface
-import com.auramusic.player.ui.theme.SpotifyGreen
+import com.auramusic.player.ui.theme.AuraAccent
 import com.auramusic.player.ui.theme.SurfacePill
 import com.auramusic.player.ui.theme.TextMuted
 import com.auramusic.player.ui.theme.TextPrimary
@@ -89,7 +89,7 @@ fun BookmarksBottomSheet(
                 Icon(
                     imageVector = Icons.Rounded.Bookmark,
                     contentDescription = null,
-                    tint = SpotifyGreen,
+                    tint = AuraAccent,
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(Modifier.width(10.dp))
@@ -142,11 +142,11 @@ fun BookmarksBottomSheet(
                     placeholder = { Text("Etiqueta personalizada...", color = TextMuted) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = SpotifyGreen,
+                        focusedBorderColor = AuraAccent,
                         unfocusedBorderColor = DividerSubtle,
                         focusedTextColor = TextPrimary,
                         unfocusedTextColor = TextPrimary,
-                        cursorColor = SpotifyGreen
+                        cursorColor = AuraAccent
                     ),
                     modifier = Modifier.weight(1f)
                 )
@@ -154,7 +154,7 @@ fun BookmarksBottomSheet(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(SpotifyGreen)
+                        .background(AuraAccent)
                         .clickable {
                             onAddBookmark(currentPositionMs, customLabel.ifBlank { "Momento" })
                             customLabel = ""
@@ -210,14 +210,14 @@ fun BookmarksBottomSheet(
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = null,
-                                tint = SpotifyGreen,
+                                tint = AuraAccent,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = formatDurationMs(bm.positionMs),
                                 style = MaterialTheme.typography.labelLarge,
-                                color = SpotifyGreen
+                                color = AuraAccent
                             )
                             Spacer(Modifier.width(12.dp))
                             Text(

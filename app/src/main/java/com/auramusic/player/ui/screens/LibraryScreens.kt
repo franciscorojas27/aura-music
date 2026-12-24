@@ -1,6 +1,7 @@
 package com.auramusic.player.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,9 +72,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.auramusic.player.data.model.Album
 import com.auramusic.player.data.model.Artist
 import com.auramusic.player.data.model.AudioArtworkRequest
@@ -83,6 +86,8 @@ import com.auramusic.player.data.model.UserPlaylist
 import com.auramusic.player.data.model.formatDurationMs
 import com.auramusic.player.ui.components.SongArtwork
 import com.auramusic.player.ui.components.SongItemRow
+import com.auramusic.player.ui.theme.AuraAccent
+import com.auramusic.player.ui.theme.GlassBorder
 import com.auramusic.player.ui.theme.LocalAuraPalette
 import com.auramusic.player.ui.theme.ObsidianBase
 import com.auramusic.player.ui.theme.ObsidianElevated
@@ -90,14 +95,13 @@ import com.auramusic.player.ui.theme.ObsidianSurface
 import com.auramusic.player.ui.theme.SoftIndigo
 import com.auramusic.player.ui.theme.SoftTeal
 import com.auramusic.player.ui.theme.SoftWarm
-import com.auramusic.player.ui.theme.SpotifyGreen
+import com.auramusic.player.ui.theme.AuraAccent
 import com.auramusic.player.ui.theme.SurfacePill
 import com.auramusic.player.ui.theme.TextMuted
 import com.auramusic.player.ui.theme.TextPrimary
 import com.auramusic.player.ui.theme.TextSecondary
 import com.auramusic.player.ui.viewmodel.LibraryFilter
 import com.auramusic.player.ui.viewmodel.LibraryUiState
-import java.util.Calendar
 
 data class CollectionDetail(
     val title: String,
@@ -111,10 +115,10 @@ data class CollectionDetail(
 
 private data class QuickTileItem(
     val title: String,
+    val metaLabel: String,
     val artwork: AudioArtworkRequest?,
     val seed: Long,
     val iconFallback: ImageVector? = null,
-    val iconTint: Color = SpotifyGreen,
     val onClick: () -> Unit
 )
 
@@ -156,24 +160,17 @@ fun SongsTab(
 ) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
-    val greeting = remember {
-        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-            in 5..11 -> "Buenos días"
-            in 12..19 -> "Buenas tardes"
-            else -> "Buenas noches"
-        }
-    }
-
     val favoriteSongs = remember(library.allSongs, library.favoriteIds) {
         library.allSongs.filter { it.id in library.favoriteIds }
     }
 
-    val quickTiles = remember(library.albums, favoriteSongs, library.mostPlayedSongs, library.folders) {
+    val quickTiles = remember(library.albums, favoriteSongs, library.mostPlayedSongs, library.allSongs.size) {
         buildList {
             if (favoriteSongs.isNotEmpty()) {
                 add(
                     QuickTileItem(
-                        title = "Tus favoritas",
+                        title = "Favoritas",
+                        metaLabel = "${favoriteSongs.size} PISTAS",
                         artwork = favoriteSongs.firstOrNull()?.artworkRequest,
                         seed = 101L,
                         iconFallback = Icons.Rounded.Favorite,
@@ -195,6 +192,7 @@ fun SongsTab(
                 add(
                     QuickTileItem(
                         title = "Más escuchadas",
+                        metaLabel = "TOP ${library.mostPlayedSongs.size}",
                         artwork = library.mostPlayedSongs.firstOrNull()?.artworkRequest,
                         seed = 202L,
                         iconFallback = Icons.Rounded.LocalFireDepartment,
@@ -212,10 +210,21 @@ fun SongsTab(
                     )
                 )
             }
-            library.albums.take(6 - size).forEach { album ->
+            add(
+                QuickTileItem(
+                    title = "Tu Resumen",
+                    metaLabel = "ESTADÍSTICAS",
+                    artwork = null,
+                    seed = 909L,
+                    iconFallback = Icons.Rounded.BarChart,
+                    onClick = onOpenStats
+                )
+            )
+            library.albums.take(4).forEach { album ->
                 add(
                     QuickTileItem(
                         title = album.title,
+                        metaLabel = album.artist.uppercase(),
                         artwork = album.representativeArtwork,
                         seed = album.id,
                         onClick = {
@@ -233,7 +242,7 @@ fun SongsTab(
                     )
                 )
             }
-        }.take(4)
+        }
     }
 
     LazyColumn(
@@ -244,21 +253,37 @@ fun SongsTab(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "AURA",
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 4.sp
+                                ),
+                                color = TextPrimary
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(AuraAccent)
+                            )
+                        }
+                        Spacer(Modifier.height(2.dp))
                         Text(
-                            text = greeting,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = "${library.allSongs.size} canciones en tu colección",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "${library.allSongs.size} PISTAS • ${library.albums.size} ÁLBUMES",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                letterSpacing = 0.8.sp
+                            ),
                             color = TextSecondary
                         )
                     }
@@ -269,7 +294,7 @@ fun SongsTab(
                             Icon(
                                 imageVector = Icons.Rounded.GraphicEq,
                                 contentDescription = "Ecualizador",
-                                tint = if (eqEnabled) SpotifyGreen else TextSecondary
+                                tint = if (eqEnabled) AuraAccent else TextSecondary
                             )
                         }
                     }
@@ -316,7 +341,7 @@ fun SongsTab(
                                     text = {
                                         Text(
                                             text = option.label,
-                                            color = if (library.sortOption == option) SpotifyGreen else TextPrimary
+                                            color = if (library.sortOption == option) AuraAccent else TextPrimary
                                         )
                                     },
                                     onClick = {
@@ -329,60 +354,67 @@ fun SongsTab(
                     }
                 }
 
-                // Spotify-style compact 2x2 Quick Access Grid (only when not searching)
-                if (library.searchQuery.isBlank() && quickTiles.size >= 2) {
-                    Spacer(Modifier.height(10.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        quickTiles.chunked(2).forEach { rowItems ->
+                // Aura Editorial Horizontal Showcase Strip (replaces Spotify's 2x2 tiles)
+                if (library.searchQuery.isBlank() && quickTiles.isNotEmpty()) {
+                    Spacer(Modifier.height(14.dp))
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(quickTiles, key = { "${it.seed}_${it.title}" }) { tile ->
+                            val cardShape = RoundedCornerShape(12.dp)
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier
+                                    .width(172.dp)
+                                    .height(58.dp)
+                                    .clip(cardShape)
+                                    .background(ObsidianSurface)
+                                    .border(1.dp, GlassBorder, cardShape)
+                                    .clickable(onClick = tile.onClick)
+                                    .padding(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                rowItems.forEach { tile ->
-                                    Row(
+                                if (tile.artwork != null) {
+                                    SongArtwork(
+                                        request = tile.artwork,
+                                        seed = tile.seed,
+                                        modifier = Modifier.size(46.dp),
+                                        cornerRadius = 8.dp
+                                    )
+                                } else {
+                                    Box(
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .height(52.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(ObsidianElevated)
-                                            .clickable(onClick = tile.onClick),
-                                        verticalAlignment = Alignment.CenterVertically
+                                            .size(46.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(ObsidianElevated),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        if (tile.artwork != null) {
-                                            SongArtwork(
-                                                request = tile.artwork,
-                                                seed = tile.seed,
-                                                modifier = Modifier.size(52.dp),
-                                                cornerRadius = 0.dp
-                                            )
-                                        } else {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(52.dp)
-                                                    .background(SoftIndigo),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = tile.iconFallback ?: Icons.Rounded.Favorite,
-                                                    contentDescription = null,
-                                                    tint = tile.iconTint,
-                                                    modifier = Modifier.size(22.dp)
-                                                )
-                                            }
-                                        }
-                                        Spacer(Modifier.width(10.dp))
-                                        Text(
-                                            text = tile.title,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = TextPrimary,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(end = 8.dp)
+                                        Icon(
+                                            imageVector = tile.iconFallback ?: Icons.Rounded.Favorite,
+                                            contentDescription = null,
+                                            tint = AuraAccent,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
                                 }
-                                if (rowItems.size == 1) {
-                                    Spacer(Modifier.weight(1f))
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = tile.title,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = tile.metaLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = FontFamily.Monospace
+                                        ),
+                                        color = TextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
@@ -415,7 +447,7 @@ fun SongsTab(
                         unfocusedIndicatorColor = Color.Transparent,
                         focusedTextColor = TextPrimary,
                         unfocusedTextColor = TextPrimary,
-                        cursorColor = SpotifyGreen
+                        cursorColor = AuraAccent
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -436,7 +468,7 @@ fun SongsTab(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
-                                    .background(if (selected) SpotifyGreen else SurfacePill)
+                                    .background(if (selected) AuraAccent else SurfacePill)
                                     .clickable { onFilterSelect(filter) }
                                     .padding(horizontal = 15.dp, vertical = 7.dp)
                             ) {
@@ -460,19 +492,25 @@ fun SongsTab(
                                 tint = TextSecondary
                             )
                         }
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(SpotifyGreen)
-                                .clickable { onPlaySongs(library.filteredSongs, 0, false) },
-                            contentAlignment = Alignment.Center
+                                .clip(RoundedCornerShape(50))
+                                .background(AuraAccent)
+                                .clickable { onPlaySongs(library.filteredSongs, 0, false) }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = "Reproducir todo",
-                                tint = Color(0xFF0A0A0A),
-                                modifier = Modifier.size(26.dp)
+                                tint = ObsidianBase,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Play",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = ObsidianBase
                             )
                         }
                     }
@@ -501,7 +539,7 @@ fun SongsTab(
                         Text(
                             text = "Artistas",
                             style = MaterialTheme.typography.titleSmall,
-                            color = SpotifyGreen,
+                            color = AuraAccent,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                         )
                         LazyRow(
@@ -554,7 +592,7 @@ fun SongsTab(
                         Text(
                             text = "Álbumes",
                             style = MaterialTheme.typography.titleSmall,
-                            color = SpotifyGreen,
+                            color = AuraAccent,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                         )
                         LazyRow(
@@ -614,7 +652,7 @@ fun SongsTab(
                         Text(
                             text = "Tus listas",
                             style = MaterialTheme.typography.titleSmall,
-                            color = SpotifyGreen,
+                            color = AuraAccent,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                         )
                         LazyRow(
@@ -694,7 +732,7 @@ fun SongsTab(
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
-                                .background(SpotifyGreen)
+                                .background(AuraAccent)
                                 .clickable { onSearchInYouTubeDownloads(trimmedQuery) }
                                 .padding(horizontal = 18.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -723,7 +761,7 @@ fun SongsTab(
                     Text(
                         text = "Canciones (${library.filteredSongs.size})",
                         style = MaterialTheme.typography.titleSmall,
-                        color = SpotifyGreen,
+                        color = AuraAccent,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                     )
                 }
@@ -759,7 +797,7 @@ fun SongsTab(
                         Icon(
                             imageVector = Icons.Rounded.Download,
                             contentDescription = null,
-                            tint = SpotifyGreen,
+                            tint = AuraAccent,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(12.dp))
@@ -959,7 +997,7 @@ fun LibraryCollectionsTab(
             LibraryRowItem(
                 icon = Icons.Rounded.BarChart,
                 iconBg = ObsidianSurface,
-                iconTint = SpotifyGreen,
+                iconTint = AuraAccent,
                 title = "Tu Resumen Musical",
                 subtitle = "Estadísticas • Top canciones, artistas y tiempo escuchado",
                 onClick = onOpenStats
@@ -967,7 +1005,7 @@ fun LibraryCollectionsTab(
             LibraryRowItem(
                 icon = Icons.Rounded.Favorite,
                 iconBg = SoftIndigo,
-                iconTint = SpotifyGreen,
+                iconTint = AuraAccent,
                 title = "Canciones que te gustan",
                 subtitle = "Lista inteligente • ${favoriteSongs.size} canciones",
                 onClick = {
@@ -1022,7 +1060,7 @@ fun LibraryCollectionsTab(
                 LibraryRowItem(
                     icon = Icons.Rounded.Download,
                     iconBg = ObsidianElevated,
-                    iconTint = SpotifyGreen,
+                    iconTint = AuraAccent,
                     title = "Descargadas en Aura",
                     subtitle = "Lista inteligente • ${downloadedInAuraSongs.size} canciones",
                     onClick = {
@@ -1062,7 +1100,7 @@ fun LibraryCollectionsTab(
                 LibraryRowItem(
                     icon = Icons.Rounded.HighQuality,
                     iconBg = ObsidianElevated,
-                    iconTint = SpotifyGreen,
+                    iconTint = AuraAccent,
                     title = "Audio Hi-Res y Sin Pérdida",
                     subtitle = "FLAC / WAV / ALAC • ${losslessSongs.size} canciones",
                     onClick = {
@@ -1289,7 +1327,7 @@ fun CollectionDetailScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.SwapVert,
                                             contentDescription = "Reordenar canciones",
-                                            tint = if (reorderMode) SpotifyGreen else TextSecondary
+                                            tint = if (reorderMode) AuraAccent else TextSecondary
                                         )
                                     }
                                 }
@@ -1357,19 +1395,25 @@ fun CollectionDetailScreen(
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
-                            Box(
+                            Row(
                                 modifier = Modifier
-                                    .size(50.dp)
-                                    .clip(CircleShape)
-                                    .background(SpotifyGreen)
-                                    .clickable { onPlaySongs(detail.songs, 0, false) },
-                                contentAlignment = Alignment.Center
+                                    .clip(RoundedCornerShape(50))
+                                    .background(AuraAccent)
+                                    .clickable { onPlaySongs(detail.songs, 0, false) }
+                                    .padding(horizontal = 20.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.PlayArrow,
                                     contentDescription = "Reproducir",
-                                    tint = Color(0xFF0A0A0A),
-                                    modifier = Modifier.size(30.dp)
+                                    tint = ObsidianBase,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Reproducir",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = ObsidianBase
                                 )
                             }
                         }

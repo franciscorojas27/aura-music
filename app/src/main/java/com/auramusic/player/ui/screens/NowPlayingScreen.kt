@@ -11,6 +11,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -90,6 +91,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -103,9 +105,12 @@ import com.auramusic.player.data.model.formatDurationMs
 import com.auramusic.player.playback.AudioOutputDevice
 import com.auramusic.player.ui.components.SoftTrackScrubber
 import com.auramusic.player.ui.components.SongArtwork
+import com.auramusic.player.ui.theme.AuraAccent
+import com.auramusic.player.ui.theme.AuraIvory
+import com.auramusic.player.ui.theme.GlassBorder
 import com.auramusic.player.ui.theme.LocalAuraPalette
 import com.auramusic.player.ui.theme.ObsidianBase
-import com.auramusic.player.ui.theme.SpotifyGreen
+import com.auramusic.player.ui.theme.AuraAccent
 import com.auramusic.player.ui.theme.TextMuted
 import com.auramusic.player.ui.theme.TextPrimary
 import com.auramusic.player.ui.theme.TextSecondary
@@ -315,11 +320,12 @@ fun NowPlayingScreen(
                                 .offset { IntOffset(artworkSwipeX.value.roundToInt(), 0) }
                                 .scale(artworkScale)
                                 .shadow(
-                                    elevation = 22.dp,
-                                    shape = RoundedCornerShape(10.dp),
+                                    elevation = 24.dp,
+                                    shape = RoundedCornerShape(12.dp),
                                     ambientColor = Color.Black,
                                     spotColor = Color.Black
                                 )
+                                .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
                                 .pointerInput(song.id) {
                                     detectTapGestures(
                                         onDoubleTap = {
@@ -359,7 +365,7 @@ fun NowPlayingScreen(
                                 request = song.artworkRequest,
                                 seed = song.id,
                                 modifier = Modifier.fillMaxSize(),
-                                cornerRadius = 10.dp
+                                cornerRadius = 12.dp
                             )
                         }
                     } else {
@@ -418,14 +424,14 @@ fun NowPlayingScreen(
                         Icon(
                             imageVector = outputIcon,
                             contentDescription = null,
-                            tint = SpotifyGreen,
+                            tint = AuraAccent,
                             modifier = Modifier.size(13.dp)
                         )
                         Spacer(Modifier.width(5.dp))
                         val techSummary = playback.techInfo?.summaryBadge.orEmpty().ifBlank { song.audioBadge }
                         Text(
                             text = "$techSummary • ${outputDevice.name}",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                             color = TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -443,7 +449,7 @@ fun NowPlayingScreen(
                             Icons.Rounded.BookmarkBorder
                         },
                         contentDescription = "Momentos guardados",
-                        tint = if (playback.bookmarks.isNotEmpty()) SpotifyGreen else TextSecondary,
+                        tint = if (playback.bookmarks.isNotEmpty()) AuraAccent else TextSecondary,
                         modifier = Modifier.size(23.dp)
                     )
                 }
@@ -457,7 +463,7 @@ fun NowPlayingScreen(
                     Icon(
                         imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = "Favorito",
-                        tint = if (isFavorite) SpotifyGreen else TextSecondary,
+                        tint = if (isFavorite) AuraAccent else TextSecondary,
                         modifier = Modifier.size(26.dp)
                     )
                 }
@@ -465,9 +471,10 @@ fun NowPlayingScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            // Spotify-style Scrubber with A-B Loop markers
+            // Aura Signature Interactive Waveform Scrubber with A-B Loop markers
             SoftTrackScrubber(
                 progress = progress,
+                waveformBars = song.waveformBars,
                 loopStartFraction = loopStartFrac,
                 loopEndFraction = loopEndFrac,
                 onSeekPreview = { frac ->
@@ -486,12 +493,12 @@ fun NowPlayingScreen(
             ) {
                 Text(
                     text = formatDurationMs(effectivePosMs),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
                     color = TextSecondary
                 )
                 Text(
                     text = "-${formatDurationMs((durationMs - effectivePosMs).coerceAtLeast(0L))}",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
                     color = TextSecondary
                 )
             }
@@ -514,7 +521,7 @@ fun NowPlayingScreen(
                             Text(
                                 text = "${formatDurationMs(bm.positionMs)} • ${bm.label}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = SpotifyGreen,
+                                color = AuraAccent,
                                 maxLines = 1
                             )
                         }
@@ -539,7 +546,7 @@ fun NowPlayingScreen(
                     Icon(
                         imageVector = Icons.Rounded.Shuffle,
                         contentDescription = "Aleatorio",
-                        tint = if (playback.shuffleEnabled) SpotifyGreen else TextSecondary,
+                        tint = if (playback.shuffleEnabled) AuraAccent else TextSecondary,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -563,7 +570,7 @@ fun NowPlayingScreen(
                     modifier = Modifier
                         .size(66.dp)
                         .clip(CircleShape)
-                        .background(Color.White)
+                        .background(AuraIvory)
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onTogglePlayPause()
@@ -573,7 +580,7 @@ fun NowPlayingScreen(
                     Icon(
                         imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (playback.isPlaying) "Pausar" else "Reproducir",
-                        tint = Color(0xFF121212),
+                        tint = ObsidianBase,
                         modifier = Modifier.size(36.dp)
                     )
                 }
@@ -607,7 +614,7 @@ fun NowPlayingScreen(
                     Icon(
                         imageVector = repeatIcon,
                         contentDescription = "Repetir",
-                        tint = if (playback.repeatMode != Player.REPEAT_MODE_OFF) SpotifyGreen else TextSecondary,
+                        tint = if (playback.repeatMode != Player.REPEAT_MODE_OFF) AuraAccent else TextSecondary,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -693,14 +700,14 @@ private fun MinimalUtilityAction(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (active) SpotifyGreen else TextSecondary,
+            tint = if (active) AuraAccent else TextSecondary,
             modifier = Modifier.size(19.dp)
         )
         Spacer(Modifier.height(3.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (active) SpotifyGreen else TextSecondary,
+            color = if (active) AuraAccent else TextSecondary,
             maxLines = 1
         )
     }
@@ -763,7 +770,7 @@ private fun LyricsPanel(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(14.dp),
                                 strokeWidth = 2.dp,
-                                color = SpotifyGreen
+                                color = AuraAccent
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
@@ -784,7 +791,7 @@ private fun LyricsPanel(
                 Text(
                     text = "Pegar o escribir letra manualmente",
                     style = MaterialTheme.typography.labelMedium,
-                    color = SpotifyGreen,
+                    color = AuraAccent,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(onClick = onEditLyrics)
@@ -831,7 +838,7 @@ private fun LyricsPanel(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
-                                .background(if (selected) SpotifyGreen else Color.White.copy(alpha = 0.12f))
+                                .background(if (selected) AuraAccent else Color.White.copy(alpha = 0.12f))
                                 .clickable { onSelectLanguage(lang) }
                                 .padding(horizontal = 12.dp, vertical = 5.dp)
                         ) {

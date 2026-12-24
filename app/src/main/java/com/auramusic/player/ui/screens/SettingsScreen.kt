@@ -56,7 +56,7 @@ import com.auramusic.player.ui.theme.DividerSubtle
 import com.auramusic.player.ui.theme.ObsidianBase
 import com.auramusic.player.ui.theme.ObsidianElevated
 import com.auramusic.player.ui.theme.ObsidianSurface
-import com.auramusic.player.ui.theme.SpotifyGreen
+import com.auramusic.player.ui.theme.AuraAccent
 import com.auramusic.player.ui.theme.SurfacePill
 import com.auramusic.player.ui.theme.TextMuted
 import com.auramusic.player.ui.theme.TextPrimary
@@ -213,7 +213,7 @@ fun SettingsScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(if (selected) SpotifyGreen else ObsidianElevated)
+                                        .background(if (selected) AuraAccent else ObsidianElevated)
                                         .clickable { onSelectDefaultQuality(q) }
                                         .padding(vertical = 8.dp),
                                     contentAlignment = Alignment.Center
@@ -264,7 +264,7 @@ fun SettingsScreen(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(50))
-                                        .background(if (selected) SpotifyGreen else ObsidianElevated)
+                                        .background(if (selected) AuraAccent else ObsidianElevated)
                                         .clickable { onSelectPreferredLyricsLang(code) }
                                         .padding(horizontal = 12.dp, vertical = 6.dp)
                                 ) {
@@ -294,7 +294,7 @@ fun SettingsScreen(
                             Icon(
                                 imageVector = Icons.Rounded.AccountCircle,
                                 contentDescription = null,
-                                tint = if (hasYouTubeSession) SpotifyGreen else TextSecondary,
+                                tint = if (hasYouTubeSession) AuraAccent else TextSecondary,
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(Modifier.width(12.dp))
@@ -319,7 +319,7 @@ fun SettingsScreen(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
-                                .background(if (hasYouTubeSession) ObsidianElevated else SpotifyGreen)
+                                .background(if (hasYouTubeSession) ObsidianElevated else AuraAccent)
                                 .clickable {
                                     if (hasYouTubeSession) onDisconnectYouTube() else onOpenYouTubeLogin()
                                 }
@@ -376,7 +376,7 @@ fun SettingsScreen(
                                         checked = !isHidden,
                                         onCheckedChange = { onToggleExcludedFolder(folder.path) },
                                         colors = CheckboxDefaults.colors(
-                                            checkedColor = SpotifyGreen,
+                                            checkedColor = AuraAccent,
                                             checkmarkColor = Color(0xFF0A0A0A),
                                             uncheckedColor = TextMuted
                                         )
@@ -464,7 +464,7 @@ private fun SettingsCard(
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
-            color = SpotifyGreen
+            color = AuraAccent
         )
         content()
     }
@@ -494,7 +494,7 @@ private fun SettingsToggleRow(
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color(0xFF0A0A0A),
-                checkedTrackColor = SpotifyGreen,
+                checkedTrackColor = AuraAccent,
                 uncheckedThumbColor = TextSecondary,
                 uncheckedTrackColor = SurfacePill
             )

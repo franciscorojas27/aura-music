@@ -93,11 +93,12 @@ import com.auramusic.player.ui.screens.StudioEqualizerScreen
 import com.auramusic.player.ui.screens.TagEditorDialog
 import com.auramusic.player.ui.screens.YouTubeLoginOverlay
 import com.auramusic.player.ui.screens.resolvePlaylistArtwork
+import com.auramusic.player.ui.theme.AuraAccent
+import com.auramusic.player.ui.theme.AuraIvory
 import com.auramusic.player.ui.theme.AuraMusicTheme
 import com.auramusic.player.ui.theme.AuraPalette
 import com.auramusic.player.ui.theme.DividerSubtle
 import com.auramusic.player.ui.theme.ObsidianBase
-import com.auramusic.player.ui.theme.SpotifyGreen
 import com.auramusic.player.ui.theme.TextMuted
 import com.auramusic.player.ui.theme.TextPrimary
 import com.auramusic.player.ui.viewmodel.PlayerViewModel
@@ -172,18 +173,28 @@ fun AuraApp(viewModel: PlayerViewModel) {
         }
     }
 
+    val targetAccent = if (playback.currentSong != null) {
+        playback.palette.primaryAccent
+    } else {
+        AuraIvory
+    }
+    val animatedAccent by animateColorAsState(
+        targetValue = targetAccent,
+        animationSpec = tween(650),
+        label = "palette_accent"
+    )
     val animatedSecondary by animateColorAsState(
         targetValue = playback.palette.secondaryGlow,
-        animationSpec = tween(550),
+        animationSpec = tween(650),
         label = "palette_secondary"
     )
     val animatedBackdrop by animateColorAsState(
         targetValue = playback.palette.deepBackdrop,
-        animationSpec = tween(550),
+        animationSpec = tween(650),
         label = "palette_backdrop"
     )
     val dynamicPalette = AuraPalette(
-        primaryAccent = playback.palette.primaryAccent,
+        primaryAccent = animatedAccent,
         secondaryGlow = animatedSecondary,
         deepBackdrop = animatedBackdrop
     )
@@ -639,7 +650,7 @@ fun AuraApp(viewModel: PlayerViewModel) {
                                     Icon(
                                         imageVector = tab.icon,
                                         contentDescription = tab.label,
-                                        tint = if (selected) TextPrimary else TextMuted,
+                                        tint = if (selected) AuraAccent else TextMuted,
                                         modifier = Modifier.size(22.dp)
                                     )
                                     if (tab == MainTab.DOWNLOADS && downloadsState.activeCount > 0) {
@@ -648,7 +659,7 @@ fun AuraApp(viewModel: PlayerViewModel) {
                                                 .align(Alignment.TopEnd)
                                                 .size(7.dp)
                                                 .clip(CircleShape)
-                                                .background(SpotifyGreen)
+                                                .background(AuraAccent)
                                         )
                                     }
                                 }

@@ -8,9 +8,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 data class AuraPalette(
-    val primaryAccent: Color = SpotifyGreen,
-    val secondaryGlow: Color = Color(0xFF282828),
-    val deepBackdrop: Color = Color(0xFF262A30)
+    val primaryAccent: Color = AuraIvory,
+    val secondaryGlow: Color = Color(0xFF1D1D22),
+    val deepBackdrop: Color = Color(0xFF1E2026)
 )
 
 val LocalAuraPalette = staticCompositionLocalOf { AuraPalette() }
@@ -21,10 +21,10 @@ fun AuraMusicTheme(
     content: @Composable () -> Unit
 ) {
     val colorScheme = darkColorScheme(
-        primary = SpotifyGreen,
-        onPrimary = Color(0xFF0A0A0A),
+        primary = auraPalette.primaryAccent,
+        onPrimary = ObsidianBase,
         secondary = auraPalette.secondaryGlow,
-        onSecondary = Color.White,
+        onSecondary = TextPrimary,
         background = ObsidianBase,
         onBackground = TextPrimary,
         surface = ObsidianSurface,
